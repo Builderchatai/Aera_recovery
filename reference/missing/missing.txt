@@ -1,10 +1,6 @@
 sbin/aapt
-sbin/ash
 sbin/lz4
-system/bin/ash
 system/bin/bootctl
-system/bin/dmctl
-system/bin/dmuserd
 system/bin/lpadd
 system/bin/lpdump
 system/bin/lpdumpd
@@ -27,13 +23,11 @@ system/lib64/android.hardware.graphics.mapper@2.0.so
 system/lib64/android.hardware.graphics.mapper@2.1.so
 system/lib64/android.hardware.graphics.mapper@3.0.so
 system/lib64/android.hardware.graphics.mapper@4.0.so
-system/lib64/android.hardware.vibrator-V1-ndk_platform.so
 system/lib64/egl/libEGL_adreno.so
 system/lib64/egl/libGLESv2_adreno.so
 system/lib64/libadreno_utils.so
 system/lib64/libgralloctypes.so
 system/lib64/libgsl.so
-system/lib64/libjson.so
 system/lib64/libllvm-glnext.so
 system/lib64/liblpdump.so
 system/lib64/liblpdump_interface-cpp.so

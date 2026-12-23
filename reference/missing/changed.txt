@@ -14,10 +14,7 @@ system/bin/aera-browser-jail
 system/bin/aera-gpu.sh
 system/bin/aera-wlan.sh
 system/bin/keystore2
-system/bin/postrecoveryboot.sh
 system/bin/recovery
-system/bin/wpa_cli
-system/bin/wpa_supplicant
 system/etc/aera.cfg
 system/etc/recovery-fbev2-wrap0.fstab
 system/etc/recovery.fstab

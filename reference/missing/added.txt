@@ -2,6 +2,9 @@ init.recovery.gpu.rc
 sbin/fsck.erofs
 sbin/gnused
 system/bin/aera-gpu-probe
+system/bin/egrep
+system/bin/fgrep
+system/bin/grep
 system/etc/aera-miatoll-build
 system/gpu/bin/hw/vendor.qti.hardware.display.allocator-service
 system/gpu/lib64/android.hardware.common-V2-ndk.so

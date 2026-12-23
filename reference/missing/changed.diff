@@ -1,0 +1,871 @@
+--- old/init.recovery.qcom.rc
+
++++ new/init.recovery.qcom.rc
+
+@@ -31,9 +31,3 @@
+
+ import /init.recovery.wifi.rc
+-
+-service vendor.qti.vibrator /system/bin/vendor.qti.hardware.vibrator.service
+-    user root
+-    group root
+-    disabled
+-    setenv LD_LIBRARY_PATH /vendor/lib64:/vendor/lib:/system/lib64:/system/lib:/sbin
+-    seclabel u:r:recovery:s0
++import /init.recovery.gpu.rc
+ 
+@@ -98,4 +92,8 @@
+
+     start unified-script
+-    start vendor.qti.vibrator
+     setprop sys.usb.config adb
+ #
++
++# AERA Terminal/console pseudoterminal support.
++on init
++    mkdir /dev/pts 0755 root root
++    mount devpts devpts /dev/pts mode=600 noexec nosuid
+--- old/init.recovery.qcom_decrypt.rc
+
++++ new/init.recovery.qcom_decrypt.rc
+
+@@ -31,3 +31,4 @@
+
+ on property:sys.listeners.registered=true && property:keymaster_ver=4.x
+-    start keymaster-4-0-qti
++    # miatoll ROM ships only keymaster 4.1; running the 4.0 copy as well makes
++    # both register the same interface and breaks keystore2 keyblob handling.
+     start keymaster-4-1-qti
+@@ -43,3 +44,2 @@
+
+ on property:vendor.sys.listeners.registered=true && property:keymaster_ver=4.x
+-    start keymaster-4-0-qti
+     start keymaster-4-1-qti
+--- old/init.recovery.wifi.rc
+
++++ new/init.recovery.wifi.rc
+
+@@ -51,3 +51,3 @@
+
+     user root
+-    group root
++    group root system
+     seclabel u:r:recovery:s0
+@@ -63,10 +63,2 @@
+
+ 
+-# The Adreno zap shader stays powered while this holder runs; started by
+-# aera-gpu.sh from GpuRenderer::Initialize before the first EGL open.
+-service aera-gpu-hold /system/bin/sh /system/bin/aera-gpu-hold.sh
+-    disabled
+-    user root
+-    group root
+-    seclabel u:r:recovery:s0
+-
+ # The modem stays powered for as long as /dev/subsys_modem is held open.
+--- old/odm_property_contexts
+
++++ new/odm_property_contexts
+
+@@ -24,3 +24,3 @@
+
+ 
+-#line 1 "/home/runner/_work/Ai_worker/Ai_worker/AERA_16.0/out/soong/.intermediates/system/sepolicy/contexts/odm_property_contexts.recovery/android_recovery_common/miatoll/newline"
++#line 1 "/home/runner/_work/Aera_recovery/Aera_recovery/AERA_16.0/out/soong/.intermediates/system/sepolicy/contexts/odm_property_contexts.recovery/android_recovery_common/miatoll/newline"
+ 
+--- old/plat_property_contexts
+
++++ new/plat_property_contexts
+
+@@ -24,3 +24,3 @@
+
+ 
+-#line 1 "/home/runner/_work/Ai_worker/Ai_worker/AERA_16.0/out/soong/.intermediates/system/sepolicy/contexts/plat_property_contexts.recovery/android_recovery_common/miatoll/newline"
++#line 1 "/home/runner/_work/Aera_recovery/Aera_recovery/AERA_16.0/out/soong/.intermediates/system/sepolicy/contexts/plat_property_contexts.recovery/android_recovery_common/miatoll/newline"
+ 
+@@ -1870,3 +1870,3 @@
+
+ mmd.status. u:object_r:mmd_status_prop:s0
+-#line 1 "/home/runner/_work/Ai_worker/Ai_worker/AERA_16.0/out/soong/.intermediates/system/sepolicy/contexts/plat_property_contexts.recovery/android_recovery_common/miatoll/newline"
+-
++#line 1 "/home/runner/_work/Aera_recovery/Aera_recovery/AERA_16.0/out/soong/.intermediates/system/sepolicy/contexts/plat_property_contexts.recovery/android_recovery_common/miatoll/newline"
++
+--- old/product_property_contexts
+
++++ new/product_property_contexts
+
+@@ -24,3 +24,3 @@
+
+ 
+-#line 1 "/home/runner/_work/Ai_worker/Ai_worker/AERA_16.0/out/soong/.intermediates/system/sepolicy/contexts/product_property_contexts.recovery/android_recovery_common/miatoll/newline"
++#line 1 "/home/runner/_work/Aera_recovery/Aera_recovery/AERA_16.0/out/soong/.intermediates/system/sepolicy/contexts/product_property_contexts.recovery/android_recovery_common/miatoll/newline"
+ 
+--- old/prop.default
+
++++ new/prop.default
+
+@@ -7,3 +7,3 @@
+
+ ro.product.system.manufacturer=Xiaomi
+-ro.product.system.model=SM6250
++ro.product.system.model=Redmi Note 9 family
+ ro.product.system.name=aera_miatoll
+@@ -12,4 +12,4 @@
+
+ ro.system.product.cpu.abilist64=arm64-v8a
+-ro.system.build.date=Tue Dec 22 08:10:35 UTC 2026
+-ro.system.build.date.utc=1797927035
++ro.system.build.date=Wed Dec 23 15:06:13 UTC 2026
++ro.system.build.date.utc=1798038373
+ ro.system.build.fingerprint=Xiaomi/aera_miatoll/miatoll:99.87.36/BP2A.250605.031.A2/eng.runner:eng/test-keys
+@@ -43,4 +43,4 @@
+
+ ro.build.version.min_supported_target_sdk=28
+-ro.build.date=Tue Dec 22 08:10:35 UTC 2026
+-ro.build.date.utc=1797927365
++ro.build.date=Wed Dec 23 15:06:13 UTC 2026
++ro.build.date.utc=1798039137
+ ro.build.type=eng
+@@ -145,3 +145,3 @@
+
+ # Adding footer from :applied_backported_fixes
+-# with path /home/runner/_work/Ai_worker/Ai_worker/AERA_16.0/out/soong/.intermediates/build/make/backported_fixes/applied_backported_fixes/gen/applied_backported_fixes.prop
++# with path /home/runner/_work/Aera_recovery/Aera_recovery/AERA_16.0/out/soong/.intermediates/build/make/backported_fixes/applied_backported_fixes/gen/applied_backported_fixes.prop
+ ####################################
+@@ -159,3 +159,3 @@
+
+ ro.product.vendor.manufacturer=Xiaomi
+-ro.product.vendor.model=SM6250
++ro.product.vendor.model=Redmi Note 9 family
+ ro.product.vendor.name=aera_miatoll
+@@ -164,4 +164,4 @@
+
+ ro.vendor.product.cpu.abilist64=arm64-v8a
+-ro.vendor.build.date=Tue Dec 22 08:10:35 UTC 2026
+-ro.vendor.build.date.utc=1797927035
++ro.vendor.build.date=Wed Dec 23 15:06:13 UTC 2026
++ro.vendor.build.date.utc=1798038373
+ ####################################
+@@ -205,2 +205,4 @@
+
+ external_storage.sdcardfs.enabled=0
++ro.hardware.egl=adreno
++ro.hardware.gralloc=msmnile
+ ####################################
+@@ -211,2 +213,4 @@
+
+ ####################################
++ro.build.selinux=1
++persist.sys.disable_rescue=true
+ ro.crypto.dm_default_key.options_format.version=2
+@@ -215,5 +219,2 @@
+
+ ro.crypto.volume.options=::v2
+-ro.twrp.support_ab_ota=false
+-ro.build.selinux=1
+-persist.sys.disable_rescue=true
+ # end of file
+@@ -226,3 +227,3 @@
+
+ ro.product.odm.manufacturer=Xiaomi
+-ro.product.odm.model=SM6250
++ro.product.odm.model=Redmi Note 9 family
+ ro.product.odm.name=aera_miatoll
+@@ -231,4 +232,4 @@
+
+ ro.odm.product.cpu.abilist64=arm64-v8a
+-ro.odm.build.date=Tue Dec 22 08:10:35 UTC 2026
+-ro.odm.build.date.utc=1797927035
++ro.odm.build.date=Wed Dec 23 15:06:13 UTC 2026
++ro.odm.build.date.utc=1798038373
+ ro.odm.build.fingerprint=Xiaomi/aera_miatoll/miatoll:99.87.36/BP2A.250605.031.A2/eng.runner:eng/test-keys
+@@ -253,6 +254,6 @@
+
+ ro.product.product.manufacturer=Xiaomi
+-ro.product.product.model=SM6250
++ro.product.product.model=Redmi Note 9 family
+ ro.product.product.name=aera_miatoll
+-ro.product.build.date=Tue Dec 22 08:10:35 UTC 2026
+-ro.product.build.date.utc=1797927035
++ro.product.build.date=Wed Dec 23 15:06:13 UTC 2026
++ro.product.build.date.utc=1798038373
+ ro.product.build.fingerprint=Xiaomi/aera_miatoll/miatoll:99.87.36/BP2A.250605.031.A2/eng.runner:eng/test-keys
+@@ -288,6 +289,6 @@
+
+ ro.product.system_ext.manufacturer=Xiaomi
+-ro.product.system_ext.model=SM6250
++ro.product.system_ext.model=Redmi Note 9 family
+ ro.product.system_ext.name=aera_miatoll
+-ro.system_ext.build.date=Tue Dec 22 08:10:35 UTC 2026
+-ro.system_ext.build.date.utc=1797927035
++ro.system_ext.build.date=Wed Dec 23 15:06:13 UTC 2026
++ro.system_ext.build.date.utc=1798038373
+ ro.system_ext.build.fingerprint=Xiaomi/aera_miatoll/miatoll:99.87.36/BP2A.250605.031.A2/eng.runner:eng/test-keys
+@@ -308,6 +309,6 @@
+
+ #
+-ro.bootimage.build.date.utc=1797927365
+-ro.build.date.utc_aera=1797927365
+-ro.bootimage.build.date.utc_aera=1797927365
++ro.bootimage.build.date.utc=1798039137
++ro.build.date.utc_aera=1798039137
++ro.bootimage.build.date.utc_aera=1798039137
+ ro.build.aera_codebase=2026-11-15 (1cabc50)
+-ro.build.aera_id=d6fbf9fe-38df-4676-bac7-68310d1728ee
++ro.build.aera_id=2d749909-ae6d-4827-9674-9cf37f707852
+### ramdisk-files.sha256sum: binary or list, 356300 -> 357879 bytes
+### ramdisk-files.txt: binary or list, 119362 -> 120068 bytes
+--- old/sbin/aerastart.sh
+
++++ new/sbin/aerastart.sh
+
+@@ -97,4 +97,4 @@
+
+ BOOT_BLOCK="/dev/block/bootdevice/by-name/boot"
+-SYSTEM_BLOCK="/dev/block/mapper/system"
+-VENDOR_BLOCK="/dev/block/mapper/vendor"
++SYSTEM_BLOCK="/dev/block/bootdevice/by-name/system"
++VENDOR_BLOCK="/dev/block/bootdevice/by-name/vendor"
+ if [ "$(getprop ro.boot.dynamic_partitions)" = "true" -o "$(getprop aera.super.partition)" = "true" ]; then
+### sbin/magiskboot: binary or list, 1250088 -> 884120 bytes
+### system/bin/aera-audio-bridge: binary or list, 22816 -> 27000 bytes
+### system/bin/aera-browser-jail: binary or list, 419488 -> 386240 bytes
+--- old/system/bin/aera-gpu.sh
+
++++ new/system/bin/aera-gpu.sh
+
+@@ -1,40 +1,84 @@
+
+ #!/system/bin/sh
+-# Boot the Adreno zap shader and (re)probe kgsl before the first EGL open.
+-#
+-# kgsl probes from kernel init, but a615_zap.mdt lives on the vendor partition,
+-# which Android mounts at /vendor before init runs and recovery does not mount
+-# at all. The probe therefore ends in -EPROBE_DEFER and every GPU node stays
+-# OFFLINE: "AERA-UI: renderer=software-drm ... gpu=0" in the R1.0 logs.
+-#
+-# a615_zap.mdt, a618_gmu.bin and a630_sqe.fw are now bundled in the recovery
+-# ramdisk under /vendor/firmware, so the zap subsystem can be booted and kgsl
+-# can request the GMU/SQE images exactly like it does on Android.
++# Copyright (C) 2026 AERA Recovery Project contributors
++# SPDX-License-Identifier: Apache-2.0
++#
++# Adreno 618 bring-up for miatoll. A normal boot does not touch the GPU: the UI
++# uses the software renderer until "enable" was run once.
++#
++#   kgsl     start the kernel GPU driver only. The browser plugin asks for this
++#            when it opens (it brings its own Mesa/Turnip driver); the result is
++#            in aera.gpu.kgsl
++#   test     kgsl plus a check of the vendor EGL + gralloc stack in a separate
++#            process. The running UI is not changed
++#   enable   run the test and, if it passes, let the UI use the GPU from the next
++#            boot on
++#   disable  go back to the software renderer from the next boot on
++#   start    used by the UI engine, which waits for aera.gpu.state to become
++#            "ready" or "off"; does nothing unless enabled
++#   confirm  the UI presented a GPU frame: forget earlier failed attempts
++#
++# Why the allocator matters: the vendor VINTF manifest declares
++# android.hardware.graphics.allocator, and HIDL getService() waits forever for a
++# declared service that never registers. Loading Adreno/gralloc libraries
++# without this service therefore hangs on the Mi logo.
++#
++# Nothing global changes until the probe has passed: the graphics libraries live
++# in /system/gpu and are only linked into /system/lib64 on success.
+ LOG=/tmp/recovery.log
+-log() { echo "I:aera-gpu: $*" >> $LOG; }
+-
++STACK=/system/gpu
+ FW=/vendor/firmware
+-ZAP=
+-for d in "$FW" /aera-vendor/firmware; do
+-    if [ -f "$d/a615_zap.mdt" ]; then ZAP="$d"; break; fi
+-done
+-if [ -z "$ZAP" ]; then
+-    log "a615_zap.mdt not found, keeping the software renderer"
+-    exit 1
+-fi
+-log "zap firmware: $ZAP (gmu=$( [ -f $ZAP/a618_gmu.bin ] && echo yes || echo no ) sqe=$( [ -f $ZAP/a630_sqe.fw ] && echo yes || echo no ))"
+-# kgsl asks request_firmware() for a615_zap.mdt, a618_gmu.bin and a630_sqe.fw
+-# once the subsystem is up. Point the loader at the ramdisk copy; anything it
+-# still cannot find (modem.mdt and friends) falls back to ueventd, which keeps
+-# searching /vendor/firmware_mnt/image.
+-echo "$ZAP" > /sys/module/firmware_class/parameters/path 2>/dev/null
+-
+-if [ ! -e /dev/subsys_a615_zap ]; then
+-    log "/dev/subsys_a615_zap missing, keeping the software renderer"
+-    exit 1
+-fi
+-
+-# The holder process keeps the subsystem powered; see aera-gpu-hold.sh.
+-if [ "$(getprop init.svc.aera-gpu-hold)" != "running" ]; then
+-    setprop ctl.start aera-gpu-hold
+-fi
++FW_PATH=/sys/module/firmware_class/parameters/path
++GUARD_MNT=/tmp/.aera-gpu-guard
++GUARD=$GUARD_MNT/.aera-gpu-attempt
++ENABLED=$GUARD_MNT/.aera-gpu-ui-enabled
++PROBE_LD=$STACK/lib64:$STACK/lib64/egl:$STACK/lib64/hw:/system/lib64:/vendor/lib64
++# Written by the build. ro.build.date.utc is not usable: AERA resets it.
++BUILD_ID="$(cat /system/etc/aera-miatoll-build 2>/dev/null || echo local)"
++MAX_TRIES=2
++
++VERBOSE=0
++
++log() {
++    echo "I:aera-gpu: [$(cut -d' ' -f1 /proc/uptime)] $*" >> $LOG
++    [ $VERBOSE = 0 ] || echo "$*"
++}
++
++# The guard has to survive a hard hang plus reboot, so it lives on a real
++# partition that recovery can write without decrypting /data.
++guard_open() {
++    mkdir -p $GUARD_MNT
++    for part in cache metadata; do
++        mount -t ext4 -o rw,nosuid,nodev,noatime \
++            /dev/block/bootdevice/by-name/$part $GUARD_MNT 2>/dev/null || continue
++        if touch $GUARD_MNT/.aera-gpu-rw 2>/dev/null; then
++            rm -f $GUARD_MNT/.aera-gpu-rw
++            return 0
++        fi
++        umount $GUARD_MNT 2>/dev/null
++    done
++    return 1
++}
++
++guard_close() {
++    sync
++    umount $GUARD_MNT 2>/dev/null
++}
++
++guard_clear() {
++    guard_open || return 1
++    rm -f $GUARD
++    guard_close
++}
++
++# guard_stage <kgsl|ui>: how far this attempt got, for the next boot.
++guard_stage() {
++    guard_open || return 1
++    echo "$BUILD_ID $1 $TRY" > $GUARD
++    guard_close
++}
++
++off() {
++    log "software renderer: $*"
++    setprop aera.gpu.state off
++}
+ 
+@@ -42,43 +86,193 @@
+
+     for d in /sys/bus/msm_subsys/devices/subsys*; do
+-        [ "$(cat $d/firmware_name 2>/dev/null)" = "a615_zap" ] && {
+-            cat $d/state 2>/dev/null; return 0; }
+-    done
+-    return 1
+-}
+-
+-i=0
+-while [ $i -lt 50 ]; do
+-    [ "$(zap_state)" = "ONLINE" ] && break
+-    sleep 0.2
+-    i=$((i + 1))
+-done
+-if [ "$(zap_state)" != "ONLINE" ]; then
+-    log "a615_zap did not reach ONLINE (state=$(zap_state)), keeping the software renderer"
+-    exit 1
+-fi
+-log "a615_zap ONLINE"
+-
+-# Re-probe kgsl now that the zap shader is loaded. kgsl deferred at boot, so
+-# the unbind normally fails and the bind does the work.
+-DRV=/sys/bus/platform/drivers/kgsl-3d
+-DEV=5000000.qcom,kgsl-3d0
+-if [ -w $DRV/unbind ]; then
+-    echo $DEV > $DRV/unbind 2>/dev/null && log "kgsl unbound"
+-    sleep 1
+-    echo $DEV > $DRV/bind 2>/dev/null && log "kgsl rebound" || log "kgsl rebind failed"
+-fi
+-
+-j=0
+-while [ $j -lt 15 ] && [ ! -e /dev/kgsl-3d0 ]; do
+-    sleep 0.2
+-    j=$((j + 1))
+-done
+-if [ -r /sys/class/kgsl/kgsl-3d0/gpu_model ]; then
+-    log "kgsl model: $(cat /sys/class/kgsl/kgsl-3d0/gpu_model 2>/dev/null)"
+-fi
+-if [ -e /dev/kgsl-3d0 ]; then
+-    log "/dev/kgsl-3d0 present"
+-else
+-    log "/dev/kgsl-3d0 still missing after zap"
+-fi
+-exit 0
++        if [ "$(cat $d/firmware_name 2>/dev/null)" = a615_zap ] ||
++           [ "$(cat $d/name 2>/dev/null)" = a615_zap ]; then
++            cat $d/state 2>/dev/null
++            return 0
++        fi
++    done
++    return 1
++}
++
++start_kgsl() {
++    [ "$(getprop aera.gpu.kgsl)" = ready ] && return 0
++    if bring_up_kgsl; then
++        setprop aera.gpu.kgsl ready
++        return 0
++    fi
++    setprop aera.gpu.kgsl failed
++    return 1
++}
++
++bring_up_kgsl() {
++    if [ ! -f $FW/a615_zap.mdt ] || [ ! -e /dev/subsys_a615_zap ]; then
++        log "zap shader firmware or /dev/subsys_a615_zap missing"
++        return 1
++    fi
++
++    # Point the kernel loader at the ramdisk copy while the zap, GMU and SQE
++    # images are requested, then restore it: Wi-Fi and audio use it as well.
++    local saved
++    saved="$(cat $FW_PATH 2>/dev/null)"
++    printf '%s' "$FW" > $FW_PATH 2>/dev/null
++
++    setprop ctl.start aera-gpu-hold
++    local i=0
++    while [ $i -lt 50 ] && [ "$(zap_state)" != ONLINE ]; do
++        sleep 0.2
++        i=$((i + 1))
++    done
++    log "a615_zap state=$(zap_state)"
++
++    # kgsl normally deferred at boot. Only bind it when it is not bound yet:
++    # unbinding a working GPU is an avoidable way to break it.
++    local drv=/sys/bus/platform/drivers/kgsl-3d
++    local dev=5000000.qcom,kgsl-3d0
++    if [ ! -e $drv/$dev ] && [ -w $drv/bind ]; then
++        echo $dev > $drv/bind 2>/dev/null || log "kgsl bind failed"
++    fi
++    i=0
++    while [ $i -lt 25 ] && [ ! -e /dev/kgsl-3d0 ]; do
++        sleep 0.2
++        i=$((i + 1))
++    done
++    local ok=1
++    if [ -e /dev/kgsl-3d0 ]; then
++        chmod 0666 /dev/kgsl-3d0 /dev/ion 2>/dev/null
++        # The first open boots the GMU and loads GMU/SQE firmware; do it while
++        # the loader still points at the right directory.
++        timeout -s KILL 10 sh -c 'exec 3<>/dev/kgsl-3d0' 2>> $LOG && ok=0
++        log "kgsl model=$(cat /sys/class/kgsl/kgsl-3d0/gpu_model 2>/dev/null) open=$ok"
++    else
++        log "/dev/kgsl-3d0 did not appear"
++    fi
++    # Leave it alone when Wi-Fi changed it in the meantime.
++    [ "$(cat $FW_PATH 2>/dev/null)" = "$FW" ] && printf '%s' "$saved" > $FW_PATH 2>/dev/null
++    [ $ok = 0 ] || dmesg 2>/dev/null | grep -iE 'kgsl|gmu|zap|a6xx' | tail -40 >> $LOG
++    return $ok
++}
++
++link_dir() {
++    mkdir -p "$2"
++    for lib in "$1"/*; do
++        [ -f "$lib" ] && ln -sf "$lib" "$2/${lib##*/}"
++    done
++}
++
++# Start the allocator and run the whole EGL + gralloc path in a separate process.
++probe_stack() {
++    [ -n "$(getprop ro.hardware.egl)" ] || setprop ro.hardware.egl adreno
++    [ -n "$(getprop ro.hardware.gralloc)" ] || setprop ro.hardware.gralloc msmnile
++    mkdir -p /data/vendor/gpu /data/misc/gpu 2>/dev/null
++    chmod 0777 /data/vendor/gpu /data/misc/gpu 2>/dev/null
++
++    # mkbootfs gives files outside the standard bin directories mode 0644.
++    chmod 0755 $STACK/bin/hw/*
++    # hw_get_module() and HIDL passthrough only look in fixed vendor paths.
++    # These add new files; no existing library is replaced yet.
++    link_dir $STACK/lib64/egl /vendor/lib64/egl
++    link_dir $STACK/lib64/hw /vendor/lib64/hw
++    local i=0
++    while [ $i -lt 25 ] && [ "$(getprop hwservicemanager.ready)" != true ]; do
++        sleep 0.2
++        i=$((i + 1))
++    done
++    setprop ctl.start aera-gralloc
++    i=0
++    while [ $i -lt 25 ] && [ "$(getprop init.svc.aera-gralloc)" != running ]; do
++        sleep 0.2
++        i=$((i + 1))
++    done
++
++    LD_LIBRARY_PATH=$PROBE_LD timeout -s KILL 15 \
++        /system/bin/aera-gpu-probe >> $LOG 2>&1
++    local rc=$?
++    log "probe exit=$rc allocator=$(getprop init.svc.aera-gralloc)"
++    [ $rc = 0 ] && return 0
++    setprop ctl.stop aera-gralloc
++    logcat -d -t 400 2>/dev/null | \
++        grep -iE 'adreno|gralloc|egl|kgsl|allocator|mapper|linker' | tail -60 >> $LOG
++    dmesg 2>/dev/null | grep -iE 'kgsl|gmu|smmu|iommu' | tail -30 >> $LOG
++    return 1
++}
++
++test_gpu() {
++    VERBOSE=1
++    if [ ! -d $STACK/lib64 ]; then
++        log "no graphics stack in this image"
++        return 1
++    fi
++    sync
++    start_kgsl || { log "kgsl did not start, see $LOG"; return 1; }
++    probe_stack || { log "the GPU test failed, see $LOG"; return 1; }
++    [ "$(getprop aera.gpu.state)" = ready ] || setprop ctl.stop aera-gralloc
++    log "the GPU test passed"
++}
++
++enable_gpu() {
++    test_gpu || return 1
++    guard_open || { log "no writable cache/metadata partition"; return 1; }
++    rm -f $GUARD
++    touch $ENABLED
++    guard_close
++    log "the UI will use the GPU from the next boot on ('aera-gpu.sh disable' to undo)"
++}
++
++start_gpu() {
++    [ -n "$(getprop aera.gpu.state)" ] && exit 0
++    if [ ! -d $STACK/lib64 ]; then
++        off "no graphics stack in this image"
++        return
++    fi
++    if ! guard_open; then
++        off "no writable cache/metadata partition for the hang guard"
++        return
++    fi
++    local id stage tries enabled=0
++    [ -f $ENABLED ] && enabled=1
++    [ -f $GUARD ] && read id stage tries < $GUARD
++    guard_close
++    if [ $enabled = 0 ]; then
++        off "GPU rendering is not enabled ('aera-gpu.sh enable' tests and enables it)"
++        return
++    fi
++    [ "$id" = "$BUILD_ID" ] || { stage=none; tries=0; }
++    if [ "${tries:-0}" -ge $MAX_TRIES ]; then
++        off "$tries GPU starts of this build failed at '$stage' ('aera-gpu.sh enable' to retry)"
++        return
++    fi
++    TRY=$((${tries:-0} + 1))
++
++    guard_stage kgsl
++    if ! start_kgsl; then
++        off "kgsl is unavailable"
++        return
++    fi
++    guard_stage ui
++    if ! probe_stack; then
++        off "the GPU probe failed"
++        return
++    fi
++
++    # The UI process resolves /system/lib64 first, so expose the matching set.
++    link_dir $STACK/lib64 /vendor/lib64
++    link_dir $STACK/lib64 /system/lib64
++    log "GPU ready"
++    setprop aera.gpu.state ready
++}
++
++disable_gpu() {
++    guard_open || { echo "no writable cache/metadata partition"; return 1; }
++    rm -f $GUARD $ENABLED
++    guard_close
++    echo "The UI will use the software renderer from the next boot on"
++}
++
++case "$1" in
++    start) start_gpu ;;
++    kgsl) start_kgsl ;;
++    test) test_gpu ;;
++    enable) enable_gpu ;;
++    disable) disable_gpu ;;
++    confirm) guard_clear && log "first GPU frame is on screen" ;;
++    *) echo "usage: $0 test|enable|disable|kgsl|start|confirm" >&2; exit 2 ;;
++esac
+--- old/system/bin/aera-wlan.sh
+
++++ new/system/bin/aera-wlan.sh
+
+@@ -40,3 +40,3 @@
+
+ log() {
+-    echo "I:aera-wlan: $*" >> $LOG
++    echo "I:aera-wlan: [$(cut -d' ' -f1 /proc/uptime)] $*" >> $LOG
+ }
+@@ -127,6 +127,16 @@
+
+ 
++# dmask/fmask must leave "other" read+execute: tftp_server drops to
++# vendor_rfs (uid 2903) and, unlike on Android, has no supplementary system
++# (1000) group in recovery, so the stock 0440/0550 system:system modes made
++# every wlanmdsp.mbn TFTP read fail with EACCES and the WLFW server never
++# started. 0755/0644 keeps the firmware readable by any uid.
+ mount_modem() {
+-    grep -q " $FW_MNT " /proc/mounts && return 0
++    if grep -q " $FW_MNT " /proc/mounts; then
++        # Already mounted (e.g. by the audio bridge): make sure the modes are
++        # the TFTP-readable ones even if it was mounted with 0227/0337.
++        mount -o remount,ro,dmask=0022,fmask=0133 $FW_MNT 2>/dev/null
++        return 0
++    fi
+     mkdir -p $FW_MNT 2>/dev/null
+-    mount -t vfat -o ro,shortname=lower,uid=1000,gid=1000,dmask=227,fmask=337 \
++    mount -t vfat -o ro,shortname=lower,uid=1000,gid=1000,dmask=0022,fmask=0133 \
+         $MODEM_DEV $FW_MNT || return 1
+@@ -253,2 +263,4 @@
+
+     log "--- dmesg (raw tail) ---"
++    log "--- logcat (helpers) ---"
++    logcat -d -t 300 2>/dev/null | grep -iE 'cnss|tftp|pd-mapper|PerMgr|wlfw|icnss|wlan|rfs|qmi' | tail -120 >> $LOG
+     dmesg | tail -200 >> $LOG
+@@ -401,2 +413,5 @@
+
+     log "wlfw: pd-alloc=$(pd_allocations) qmi-servers=$(wlfw_servers)"
++    if [ "$(wlfw_servers)" = "0" ]; then
++        dump_wlan_diag "WLFW server still absent after modem restart"
++    fi
+ 
+@@ -446,4 +461,17 @@
+
+         ;;
++    restart)
++        # "Restart Wi-Fi" button. Stopping the service triggers aera-wlan-down;
++        # let that finish so the new start does not race the teardown.
++        log "manual restart requested"
++        if [ "$(getprop init.svc.wpa_supplicant)" = running ]; then
++            setprop ctl.stop wpa_supplicant
++            svc_wait wpa_supplicant stopped 50
++            sleep 1
++        fi
++        [ "$(getprop init.svc.aera-wlan-down)" = running ] && \
++            svc_wait aera-wlan-down stopped 100
++        setprop sys.aera.wlan.up 1
++        ;;
+     *)
+-        echo "usage: $0 supplicant|down" >&2
++        echo "usage: $0 supplicant|down|restart" >&2
+         exit 2
+### system/bin/keystore2: binary or list, 2377080 -> 2377096 bytes
+### system/bin/recovery: binary or list, 13222880 -> 12256368 bytes
+--- old/system/etc/aera.cfg
+
++++ new/system/etc/aera.cfg
+
+@@ -1,8 +1,6 @@
+
+-AERA_BUILD_DATE=Tue Dec 22 08:16:05 2026
++AERA_BUILD_DATE=Wed Dec 23 15:18:57 2026
+ AERA_CODE_BASE=2026-11-15 (1cabc50)
+-ro.build.date.utc_aera=1797927365
+-ro.bootimage.build.date.utc_aera=1797927365
+-SYSTEM_PARTITION=/dev/block/mapper/system
+-VENDOR_PARTITION=/dev/block/mapper/vendor
+-ro.build.aera_id=d6fbf9fe-38df-4676-bac7-68310d1728ee
++ro.build.date.utc_aera=1798039137
++ro.bootimage.build.date.utc_aera=1798039137
++ro.build.aera_id=2d749909-ae6d-4827-9674-9cf37f707852
+ ramdisk_size=0
+--- old/system/etc/recovery-fbev2-wrap0.fstab
+
++++ new/system/etc/recovery-fbev2-wrap0.fstab
+
+@@ -52,7 +52,6 @@
+
+ 
+-/dev/block/by-name/metadata                             /metadata             ext4    noatime,nosuid,nodev,discard                         wait,check,formattable,first_stage_mount
++/dev/block/bootdevice/by-name/metadata                          /metadata             ext4    noatime,nosuid,nodev,discard                         wait,check,formattable,first_stage_mount
+ /dev/block/bootdevice/by-name/userdata                  /data                 f2fs    noatime,nosuid,nodev,discard,reserve_root=32768,resgid=1065,fsync_mode=nobarrier,inlinecrypt    latemount,wait,check,formattable,fileencryption=aes-256-xts:aes-256-cts:v2+inlinecrypt_optimized+wrappedkey_v0,metadata_encryption=aes-256-xts:wrappedkey_v0,keydirectory=/metadata/vold/metadata_encryption,quota,reservedsize=128M,sysfs_path=/sys/devices/platform/soc/1d84000.ufshc,checkpoint=fs
+ 
+-# misc
+-/dev/block/bootdevice/by-name/misc                      /misc                 emmc    defaults                                             defaults
+-#
++# USB OTG and microSD come from twrp.flags. Never use /dev/block/sda* for OTG:
++# on this UFS phone sda-sdf are the internal storage.
+--- old/system/etc/recovery.fstab
+
++++ new/system/etc/recovery.fstab
+
+@@ -52,7 +52,6 @@
+
+ 
+-/dev/block/by-name/metadata                             /metadata             ext4    noatime,nosuid,nodev,discard                         wait,check,formattable,first_stage_mount
+-/dev/block/bootdevice/by-name/userdata                  /data                 f2fs    noatime,nosuid,nodev,discard,reserve_root=32768,resgid=1065,fsync_mode=nobarrier,inlinecrypt    latemount,wait,check,formattable,fileencryption=aes-256-xts:aes-256-cts:v2+inlinecrypt_optimized,metadata_encryption=aes-256-xts,keydirectory=/metadata/vold/metadata_encryption,quota,reservedsize=128M,sysfs_path=/sys/devices/platform/soc/1d84000.ufshc,checkpoint=fs
++/dev/block/bootdevice/by-name/metadata                          /metadata             ext4    noatime,nosuid,nodev,discard                         wait,check,formattable,first_stage_mount
++/dev/block/bootdevice/by-name/userdata                  /data                 f2fs    noatime,nosuid,nodev,discard,reserve_root=32768,resgid=1065,fsync_mode=nobarrier,inlinecrypt    latemount,wait,check,formattable,fileencryption=aes-256-xts:aes-256-cts:v2+inlinecrypt_optimized+wrappedkey_v0,metadata_encryption=aes-256-xts:wrappedkey_v0,keydirectory=/metadata/vold/metadata_encryption,quota,reservedsize=128M,sysfs_path=/sys/devices/platform/soc/1d84000.ufshc,checkpoint=fs
+ 
+-# misc
+-/dev/block/bootdevice/by-name/misc                      /misc                 emmc    defaults                                             defaults
+-#
++# USB OTG and microSD come from twrp.flags. Never use /dev/block/sda* for OTG:
++# on this UFS phone sda-sdf are the internal storage.
+### system/etc/security/otacerts.zip: binary or list, 3349 -> 2155 bytes
+--- old/system/etc/selinux/plat_keystore2_key_contexts
+
++++ new/system/etc/selinux/plat_keystore2_key_contexts
+
+@@ -24,3 +24,3 @@
+
+ 
+-#line 1 "/home/runner/_work/Ai_worker/Ai_worker/AERA_16.0/out/soong/.intermediates/system/sepolicy/contexts/plat_keystore2_key_contexts/android_common/newline"
++#line 1 "/home/runner/_work/Aera_recovery/Aera_recovery/AERA_16.0/out/soong/.intermediates/system/sepolicy/contexts/plat_keystore2_key_contexts/android_common/newline"
+ 
+@@ -55,3 +55,3 @@
+
+ 
+-#line 1 "/home/runner/_work/Ai_worker/Ai_worker/AERA_16.0/out/soong/.intermediates/system/sepolicy/contexts/plat_keystore2_key_contexts/android_common/newline"
++#line 1 "/home/runner/_work/Aera_recovery/Aera_recovery/AERA_16.0/out/soong/.intermediates/system/sepolicy/contexts/plat_keystore2_key_contexts/android_common/newline"
+ 
+--- old/system/etc/task_profiles.json
+
++++ new/system/etc/task_profiles.json
+
+@@ -83,2 +83,7 @@
+
+       "File": "cgroup.freeze"
++    },
++    {
++      "Name": "CgroupProcs",
++      "Controller": "cgroup2",
++      "File": "cgroup.procs"
+     }
+@@ -205,2 +210,15 @@
+
+     {
++      "Name": "RealTimeInputScheduling",
++      "Actions": [
++        {
++          "Name": "SetSchedulerPolicy",
++          "Params":
++          {
++            "Policy": "SCHED_FIFO",
++            "Priority": "2"
++          }
++        }
++      ]
++    },
++    {
+       "Name": "CameraServicePerformance",
+@@ -574,29 +592,2 @@
+
+     {
+-      "Name": "PerfBoost",
+-      "Actions": [
+-        {
+-          "Name": "SetClamps",
+-          "Params":
+-          {
+-            "Boost": "50%",
+-            "Clamp": "0"
+-          }
+-        }
+-      ]
+-    },
+-    {
+-      "Name": "PerfClamp",
+-      "Actions": [
+-        {
+-          "Name": "SetClamps",
+-          "Params":
+-          {
+-            "Boost": "0",
+-            "Clamp": "30%"
+-          }
+-        }
+-      ]
+-    },
+-
+-    {
+       "Name": "LowMemoryUsage",
+@@ -608,3 +599,3 @@
+
+             "Name": "MemSoftLimit",
+-            "Value": "16MB"
++            "Value": "16M"
+           }
+@@ -630,3 +621,3 @@
+
+             "Name": "MemSoftLimit",
+-            "Value": "512MB"
++            "Value": "512M"
+           }
+@@ -733,3 +724,3 @@
+
+       "Name": "InputPolicy",
+-      "Profiles": [ "MaxPerformance", "ProcessCapacityMax", "TimerSlackNormal" ]
++      "Profiles": [ "RealTimeInputScheduling", "MaxPerformance", "ProcessCapacityMax", "TimerSlackNormal" ]
+     }
+--- old/system/etc/twrp.flags
+
++++ new/system/etc/twrp.flags
+
+@@ -32,3 +32,3 @@
+
+ /storage        auto    /data/media/0                  		     		  flags=display="Internal Storage";usermrf;backup=1;fsflags="bind,utf8";removable
+-/usb_otg       	auto    /dev/block/sdg1                 /dev/block/sdg4        	  flags=fsflags=utf8;display="USB-Storage";storage;wipeingui;removable
++/usb_otg       	auto    /dev/block/sdg1                 /dev/block/sdg         	  flags=fsflags=utf8;display="USB-Storage";storage;wipeingui;removable
+ /sdcard1   	auto   	/dev/block/mmcblk0p1  		/dev/block/mmcblk0   	  flags=display="MicroSD";fsflags=utf8;storage;wipeingui;removable
+--- old/system/etc/ueventd.rc
+
++++ new/system/etc/ueventd.rc
+
+@@ -60,5 +60,2 @@
+
+ 
+-# udmabuf driver
+-/dev/udmabuf              0666   root       root
+-
+ # these should not be world writable
+@@ -84,6 +81,2 @@
+
+ 
+-# apexd creates DM for downloaded APEX files, which should be readable by
+-# system_server (PackageManager).
+-/dev/block/dm-*           0640   root       system
+-
+ # sysfs properties
+### system/lib64/android.hardware.vibrator-V1-cpp.so: binary or list, 69056 -> 69056 bytes
+### system/lib64/android.hardware.vibrator-V1-ndk.so: binary or list, 60872 -> 60872 bytes
+### system/lib64/android.hardware.vibrator-V2-cpp.so: binary or list, 106416 -> 106416 bytes
+### system/lib64/android.hardware.vibrator-V2-ndk.so: binary or list, 93896 -> 93896 bytes
+### system/lib64/android.hardware.vibrator@1.0.so: binary or list, 99024 -> 99024 bytes
+### system/lib64/android.hardware.vibrator@1.1.so: binary or list, 95008 -> 95008 bytes
+### system/lib64/android.hardware.vibrator@1.2.so: binary or list, 99176 -> 99176 bytes
+### system/lib64/libminuitwrp.so: binary or list, 350504 -> 350576 bytes
+### system/lib64/libtar.so: binary or list, 619760 -> 619760 bytes
+--- old/system_ext_property_contexts
+
++++ new/system_ext_property_contexts
+
+@@ -24,3 +24,3 @@
+
+ 
+-#line 1 "/home/runner/_work/Ai_worker/Ai_worker/AERA_16.0/out/soong/.intermediates/system/sepolicy/contexts/system_ext_property_contexts.recovery/android_recovery_common/miatoll/newline"
++#line 1 "/home/runner/_work/Aera_recovery/Aera_recovery/AERA_16.0/out/soong/.intermediates/system/sepolicy/contexts/system_ext_property_contexts.recovery/android_recovery_common/miatoll/newline"
+ 
+--- old/vendor_property_contexts
+
++++ new/vendor_property_contexts
+
+@@ -24,3 +24,3 @@
+
+ 
+-#line 1 "/home/runner/_work/Ai_worker/Ai_worker/AERA_16.0/out/soong/.intermediates/system/sepolicy/contexts/vendor_property_contexts.recovery/android_recovery_common/miatoll/newline"
++#line 1 "/home/runner/_work/Aera_recovery/Aera_recovery/AERA_16.0/out/soong/.intermediates/system/sepolicy/contexts/vendor_property_contexts.recovery/android_recovery_common/miatoll/newline"
+ 
+@@ -30,3 +30,3 @@
+
+ # customizations.
+-#line 1 "/home/runner/_work/Ai_worker/Ai_worker/AERA_16.0/out/soong/.intermediates/system/sepolicy/contexts/vendor_property_contexts.recovery/android_recovery_common/miatoll/newline"
++#line 1 "/home/runner/_work/Aera_recovery/Aera_recovery/AERA_16.0/out/soong/.intermediates/system/sepolicy/contexts/vendor_property_contexts.recovery/android_recovery_common/miatoll/newline"
+ 
