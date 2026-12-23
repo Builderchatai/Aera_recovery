@@ -1,0 +1,15 @@
+// Copyright (C) 2026 AERA Recovery Project contributors
+// SPDX-License-Identifier: Apache-2.0
+
+cc_binary {
+    name: "aera-gpu-probe",
+    recovery: true,
+    srcs: ["aera_gpu_probe.cpp"],
+    shared_libs: ["libdl"],
+    cpp_std: "c++17",
+    cflags: [
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+    ],
+}

@@ -1,0 +1,184 @@
+name: Build AERA Recovery (miatoll)
+
+on:
+  workflow_dispatch:
+    inputs:
+      fbe_variant:
+        description: Encryption used by the installed ROM
+        type: choice
+        default: FBEv2
+        options: [FBEv2, FBEv1]
+  push:
+    branches: [main, 'arena/**']
+    paths-ignore: ['**.md', 'reference/**']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: aera-miatoll-${{ github.ref }}-${{ inputs.fbe_variant || 'FBEv2' }}
+  cancel-in-progress: true
+
+env:
+  FBE: ${{ inputs.fbe_variant || 'FBEv2' }}
+
+jobs:
+  kernel:
+    name: Kernel (Erabous 4.14)
+    runs-on: blacksmith-4vcpu-ubuntu-2404   # Neutron Clang needs GLIBC 2.38
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - name: Reuse an identical kernel build
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: kernel-out
+          key: miatoll-kernel-${{ hashFiles('kernel/**') }}
+      - name: Build kernel
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq bc bison flex libssl-dev libelf-dev zstd python3 \
+            gcc-aarch64-linux-gnu >/dev/null
+          KERNEL_WORK="$RUNNER_TEMP/kernel" bash kernel/build.sh kernel-out
+      - name: Identify kernel
+        run: |
+          python3 - <<'PY'
+          import re, zlib
+          data = open("kernel-out/Image.gz-dtb", "rb").read()
+          image = zlib.decompressobj(31).decompress(data[data.find(b"\x1f\x8b\x08"):])
+          version = re.search(rb"Linux version [^\x00\n]{0,160}", image).group(0).decode()
+          print(f"::notice title=Kernel::{version}")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kernel
+          path: kernel-out/
+          retention-days: 14
+
+  recovery:
+    name: Recovery image
+    needs: kernel
+    runs-on: blacksmith-16vcpu-ubuntu-2404
+    timeout-minutes: 240
+    env:
+      AERA_BUILD_DEVICE: miatoll
+      MIATOLL_FBE_VARIANT: ${{ inputs.fbe_variant || 'FBEv2' }}
+      ALLOW_MISSING_DEPENDENCIES: 'true'
+      LC_ALL: C
+      USE_CCACHE: '1'
+      CCACHE_DIR: /home/runner/.ccache
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: tree
+      - name: Prepare runner
+        run: |
+          set -euo pipefail
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/share/swift \
+            /usr/local/share/boost /opt/hostedtoolcache /usr/share/miniconda
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ccache cpio lz4 xz-utils rsync binutils >/dev/null
+          sudo curl -fsSL https://storage.googleapis.com/git-repo-downloads/repo -o /usr/local/bin/repo
+          sudo chmod 0755 /usr/local/bin/repo
+          df -h /; nproc; free -h
+      - name: Source tree cache
+        continue-on-error: true
+        uses: useblacksmith/stickydisk@v1
+        with:
+          key: ${{ github.repository }}-aera-16-source
+          path: ${{ github.workspace }}/AERA_16.0
+      - name: Compiler cache
+        continue-on-error: true
+        uses: useblacksmith/stickydisk@v1
+        with:
+          key: ${{ github.repository }}-aera-miatoll-ccache
+          path: /home/runner/.ccache
+      - name: Sync AERA 16
+        run: |
+          set -uo pipefail
+          sudo mkdir -p AERA_16.0 "$CCACHE_DIR"
+          sudo chown "$(id -u):$(id -g)" AERA_16.0 "$CCACHE_DIR"
+          git config --global user.name ci; git config --global user.email ci@localhost
+          cd AERA_16.0
+          sync_src() {
+            repo init -u https://github.com/AERA-Recovery/android_manifest.git -b aera-16.0 --depth=1 &&
+            repo sync -c --force-sync --no-clone-bundle --no-tags -j"$(( $(nproc) * 2 ))"
+          }
+          if [ -d .repo ]; then
+            repo forall -c 'git reset -q --hard && git clean -qfd' || true
+            rm -rf out device/xiaomi/miatoll
+          fi
+          if ! sync_src; then
+            echo "Sync failed, retrying from scratch"
+            find . -mindepth 1 -maxdepth 1 -exec rm -rf {} +
+            sync_src || exit 1
+          fi
+          repo manifest -r -o "$GITHUB_WORKSPACE/source-manifest.xml"
+      - name: Fetch kernel
+        uses: actions/download-artifact@v4
+        with:
+          name: kernel
+          path: kernel-out
+      - name: Install device tree and patches
+        run: |
+          set -euo pipefail
+          {
+            python3 tree/tools/patch_recovery.py
+            python3 tree/tools/patch_ui.py
+          } 2>&1 | tee patch.log || {
+            tail -3 patch.log | sed 's/^/::error title=Source patch::/'; exit 1; }
+          device=AERA_16.0/device/xiaomi/miatoll
+          mkdir -p "$device"
+          rsync -a --delete --exclude .git --exclude .github --exclude reference \
+            --exclude tools --exclude kernel tree/ "$device/"
+          echo "${GITHUB_RUN_ID}-${GITHUB_SHA::7}" > "$device/recovery/root/system/etc/aera-miatoll-build"
+          if [ "$FBE" = FBEv2 ]; then
+            cp -v kernel-out/Image.gz-dtb "$device/prebuilt/fbev2/Image.gz-dtb"
+          fi
+      - name: Build
+        working-directory: AERA_16.0
+        run: |
+          set -Eeo pipefail
+          export CCACHE_EXEC="$(command -v ccache)"
+          ccache -M 30G >/dev/null
+          build() {
+            source device/xiaomi/miatoll/vendorsetup.sh
+            source build/envsetup.sh
+            lunch twrp_miatoll-bp2a-eng && mka adbd recoveryimage -j"$(nproc)"
+          }
+          if ! build > >(tee "$GITHUB_WORKSPACE/build.log") 2>&1; then
+            grep -nE 'FAILED:|error:|ERROR|undefined symbol|ninja: ' "$GITHUB_WORKSPACE/build.log" |
+              grep -v 'Werror' | cut -c1-400 | head -9 | sed 's/^/::error title=Build::/'
+            exit 1
+          fi
+      - name: Check the image
+        run: |
+          set -euo pipefail
+          out=AERA_16.0/out/target/product/miatoll
+          mkdir -p image
+          img=$(find "$out" -maxdepth 1 -name 'AERA*.img' -size +0c | head -1)
+          [ -n "$img" ] || { echo "::error::no AERA image was produced"; ls -la "$out"; exit 1; }
+          cp -v "$img" image/
+          size=$(stat -c %s "$img")
+          [ "$size" -le 134217728 ] || { echo "::error::$size bytes exceeds the 128 MiB partition"; exit 1; }
+          python3 tree/tools/unpack_image.py "$img" unpacked
+          if [ "$FBE" = FBEv2 ]; then cmp unpacked/kernel kernel-out/Image.gz-dtb; fi
+          python3 tree/tools/check_image.py unpacked/root | tee check.log
+          ( cd image && sha256sum -- *.img | tee SHA256SUMS )
+          echo "::notice title=Image::$(basename "$img") $size bytes, sha256 $(cut -d' ' -f1 image/SHA256SUMS)"
+          echo "::notice title=Check::$(grep 'files gone' check.log); $(grep -c '^gone' check.log || true) listed: $(grep '^gone' check.log | sed 's/.*: //' | head -25 | tr '\n' ' ')"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: AERA-miatoll-${{ env.FBE }}-${{ github.run_id }}
+          path: |
+            image/
+            build.log
+            check.log
+            source-manifest.xml
+          if-no-files-found: warn
+          retention-days: 30

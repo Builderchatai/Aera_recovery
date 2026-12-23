@@ -1,0 +1,32 @@
+# Adreno 618 for the AERA UI. See /system/bin/aera-gpu.sh.
+
+service aera-gpu /system/bin/sh /system/bin/aera-gpu.sh start
+    disabled
+    oneshot
+    user root
+    group root
+    seclabel u:r:recovery:s0
+
+service aera-gpu-confirm /system/bin/sh /system/bin/aera-gpu.sh confirm
+    disabled
+    oneshot
+    user root
+    group root
+    seclabel u:r:recovery:s0
+
+# The zap shader stays powered while this holder runs.
+service aera-gpu-hold /system/bin/sh /system/bin/aera-gpu-hold.sh
+    disabled
+    user root
+    group root
+    seclabel u:r:recovery:s0
+
+service aera-gralloc /system/gpu/bin/hw/vendor.qti.hardware.display.allocator-service
+    disabled
+    user root
+    group root graphics drmrpc
+    setenv LD_LIBRARY_PATH /system/gpu/lib64:/system/gpu/lib64/hw:/system/lib64:/vendor/lib64
+    seclabel u:r:recovery:s0
+
+on property:aera.gpu.ui=ok
+    start aera-gpu-confirm

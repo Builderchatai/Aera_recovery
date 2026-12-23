@@ -1,0 +1,77 @@
+# Device-specific AERA Recovery product configuration for Xiaomi miatoll.
+# Copyright (C) 2020-2026 The OrangeFox Recovery Project contributors
+# SPDX-License-Identifier: Apache-2.0
+
+DEVICE_PATH := device/xiaomi/miatoll
+
+$(call inherit-product, $(DEVICE_PATH)/aera_miatoll.mk)
+
+# Dynamic partitions and storage
+PRODUCT_PLATFORM := atoll
+PRODUCT_USE_DYNAMIC_PARTITIONS := true
+PRODUCT_SHIPPING_API_LEVEL := 30
+
+# AERA/TWRP recovery services and Qualcomm FBE integration
+PRODUCT_PACKAGES += \
+    qcom_decrypt \
+    qcom_decrypt_fbe \
+    fastbootd \
+    android.hardware.fastboot@1.0-impl-mock \
+    android.hardware.fastboot@1.0-impl-mock.recovery \
+    aera-audio-bridge \
+    aera-gpu-probe
+
+# Adreno 618: libEGL_adreno loads the gralloc module by this name. The blobs are
+# in recovery/root/system/gpu.
+PRODUCT_VENDOR_PROPERTIES += \
+    ro.hardware.egl=adreno \
+    ro.hardware.gralloc=msmnile
+
+# Android 11+ Qualcomm display interfaces used by the device's vendor stack
+PRODUCT_SOONG_NAMESPACES += \
+    $(DEVICE_PATH) \
+    vendor/qcom/opensource/commonsys-intf/display
+
+# Device-name aliases accepted by ROM and installer metadata
+TARGET_OTA_ASSERT_DEVICE := miatoll,curtana,excalibur,gram,joyeuse
+
+# Init scripts and ueventd.qcom.rc are picked up from recovery/root; the fstab is
+# selected via TARGET_RECOVERY_FSTAB in BoardConfig.mk.
+
+BOARD_USES_METADATA_PARTITION := true
+BOARD_USES_QCOM_FBE_DECRYPTION := true
+
+# Recovery image and Qualcomm RTC
+TARGET_RECOVERY_PIXEL_FORMAT := RGBX_8888
+TARGET_USES_MKE2FS := true
+TARGET_RECOVERY_QCOM_RTC_FIX := true
+TARGET_USES_LOGD := true
+
+# Stage the device's compatible Ion/display libraries for AERA's recovery linker.
+TARGET_RECOVERY_DEVICE_MODULES += \
+    libion \
+    vendor.display.config@1.0 \
+    vendor.display.config@2.0 \
+    libdisplayconfig.qti
+AERA_RECOVERY_ADDITIONAL_RELINK_LIBRARY_FILES += \
+    $(TARGET_OUT_SHARED_LIBRARIES)/libion.so \
+    $(TARGET_OUT_SYSTEM_EXT_SHARED_LIBRARIES)/vendor.display.config@1.0.so \
+    $(TARGET_OUT_SYSTEM_EXT_SHARED_LIBRARIES)/vendor.display.config@2.0.so \
+    $(TARGET_OUT_SYSTEM_EXT_SHARED_LIBRARIES)/libdisplayconfig.qti.so
+
+# Package the variant's wrapped-key hook into the recovery ramdisk.
+ifeq ($(MIATOLL_FBE_VARIANT),FBEv2)
+PRODUCT_COPY_FILES += \
+    $(DEVICE_PATH)/recovery/FBEv2/wrappedkey-fix-fbev2.sh:$(TARGET_COPY_OUT_RECOVERY)/root/system/bin/wrappedkey-fix.sh \
+    $(DEVICE_PATH)/recovery/FBEv2/recovery-fbev2-wrap0.fstab:$(TARGET_COPY_OUT_RECOVERY)/root/system/etc/recovery-fbev2-wrap0.fstab \
+    $(DEVICE_PATH)/recovery/FBEv2/twrp-fbev2.flags:$(TARGET_COPY_OUT_RECOVERY)/root/system/etc/twrp.flags
+else
+PRODUCT_COPY_FILES += \
+    $(DEVICE_PATH)/recovery/FBEv1/wrappedkey-fix-fbev1.sh:$(TARGET_COPY_OUT_RECOVERY)/root/system/bin/wrappedkey-fix.sh \
+    $(DEVICE_PATH)/recovery/FBEv1/recovery-fbev1.fstab:$(TARGET_COPY_OUT_RECOVERY)/root/system/etc/recovery-fbev1.fstab \
+    $(DEVICE_PATH)/recovery/FBEv1/twrp-fbev1.flags:$(TARGET_COPY_OUT_RECOVERY)/root/system/etc/twrp.flags
+endif
+
+# Keep the process scheduling profiles required by logd and key services.
+PRODUCT_COPY_FILES += \
+    system/core/libprocessgroup/profiles/task_profiles.json:recovery/root/system/etc/task_profiles.json
