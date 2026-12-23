@@ -61,6 +61,14 @@ AERA_RECOVERY_ADDITIONAL_RELINK_LIBRARY_FILES += \
 
 # Package the variant's wrapped-key hook into the recovery ramdisk.
 ifeq ($(MIATOLL_FBE_VARIANT),FBEv2)
+# Defaults for FBEv2 metadata encryption; AERA overrides them with the values of
+# the installed ROM when it can read /vendor/build.prop.
+PRODUCT_PROPERTY_OVERRIDES += \
+    ro.crypto.dm_default_key.options_format.version=2 \
+    ro.crypto.volume.filenames_mode=aes-256-cts \
+    ro.crypto.volume.metadata.method=dm-default-key \
+    ro.crypto.volume.options=::v2
+
 PRODUCT_COPY_FILES += \
     $(DEVICE_PATH)/recovery/FBEv2/wrappedkey-fix-fbev2.sh:$(TARGET_COPY_OUT_RECOVERY)/root/system/bin/wrappedkey-fix.sh \
     $(DEVICE_PATH)/recovery/FBEv2/recovery-fbev2-wrap0.fstab:$(TARGET_COPY_OUT_RECOVERY)/root/system/etc/recovery-fbev2-wrap0.fstab \

@@ -6,6 +6,7 @@
 1. Files of the last known image that are now missing.
 2. Shared libraries and symbols that the device daemons and the GPU stack need.
    A missing one means a daemon that dies at start on the phone.
+3. Properties for decryption, and init services without a program.
 """
 import os
 import pathlib
@@ -110,6 +111,24 @@ def check(target, search):
             errors.append(f"{target}: {path.name} has unresolved {', '.join(lost[:6])}"
                           + (f" (+{len(lost) - 6})" if len(lost) > 6 else ""))
 
+
+# Values that decryption and formatting /data depend on (see BoardConfig.mk).
+props = "\n".join(p.read_text(errors="replace")
+                  for f in ("prop.default", "default.prop") if (p := real(f)))
+for prop in ("ro.build.version.security_patch=2099-12-31",
+             "ro.build.version.release=99.87.36",
+             "external_storage.casefold.enabled=1"):
+    if not re.search("^" + re.escape(prop) + "$", props, re.M):
+        errors.append(f"property not set: {prop}")
+
+# init services whose program is not in the image
+orphans = []
+for rc in sorted([*root.glob("*.rc"), *root.glob("system/etc/init/**/*.rc")]):
+    for service, program in re.findall(r"^service\s+(\S+)\s+/(\S+)", rc.read_text(errors="replace"), re.M):
+        if real(program) is None:
+            orphans.append(f"{service} (/{program}) in {rc.relative_to(root)}")
+if orphans:
+    print("::notice title=Services without a program::" + "%0A".join(orphans))
 
 for name in REQUIRED:
     if real(name) is None:

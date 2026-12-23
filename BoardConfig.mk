@@ -135,10 +135,18 @@ TARGET_COPY_OUT_VENDOR := vendor
 # Recovery
 BOARD_HAS_LARGE_FILESYSTEM := true
 
+# Keymaster refuses keys that were made under a newer version or patch level
+# than the one it is started with. These values are newer than any ROM, and the
+# recovery image header hands them to the bootloader. prepdecrypt.sh replaces the
+# matching properties with the ones of the installed ROM.
+PLATFORM_VERSION := 99.87.36
+PLATFORM_VERSION_LAST_STABLE := $(PLATFORM_VERSION)
+PLATFORM_SECURITY_PATCH := 2099-12-31
+VENDOR_SECURITY_PATCH := $(PLATFORM_SECURITY_PATCH)
+
 # AERA Recovery 16.0 device configuration
 AERA_INCLUDE_CRYPTO := true
 AERA_INCLUDE_CRYPTO_FBE := true
-AERA_SKIP_ADDITIONAL_FSTAB := true
 AERA_INCLUDE_LOGCAT := true
 AERA_INCLUDE_RESETPROP := true
 AERA_INCLUDE_LIBRESETPROP := true
@@ -190,6 +198,9 @@ ifeq ($(MIATOLL_FBE_VARIANT),FBEv2)
     AERA_USE_FSCRYPT_POLICY := 2
 else
     AERA_USE_FSCRYPT_POLICY := 1
+    # FBEv2 leaves this off: AERA then takes the /data and /metadata lines from the
+    # fstab of the installed ROM, so the encryption flags always match it.
+    AERA_SKIP_ADDITIONAL_FSTAB := true
     TARGET_RECOVERY_FSTAB := $(DEVICE_PATH)/recovery/FBEv1/recovery-fbev1.fstab
     AERA_DEFAULT_BRIGHTNESS := 1200
     AERA_MAX_BRIGHTNESS := 2047

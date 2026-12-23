@@ -22,3 +22,13 @@ AERA_FL_PATH1 := /tmp/flashlight
 # Vibration: the aw8624 haptic driver exposes only an input force-feedback
 # device ("qti-haptics"), not /sys/class/timed_output or /sys/class/leds/vibrator.
 AERA_SUPPORT_INPUT_FF_HAPTICS := true
+
+# Formatting /data: remove the device-mapper target and the /sdcard bind mount
+# first, otherwise the partition is still busy.
+AERA_USE_DMCTL := 1
+AERA_UNBIND_SDCARD_F2FS := 1
+
+# The PMIC clock of this phone is read-only and drifts.
+AERA_USE_LEGACY_TIME_FIXUP := 1
+
+AERA_QUICK_BACKUP_LIST := /boot;/data;

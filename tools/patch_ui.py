@@ -203,6 +203,26 @@ def patch_jail_proc_mount():
     print("patched", path)
 
 
+def patch_plugin_exit_log():
+    """Write to recovery.log why a plugin stopped; AERA only closes its window."""
+    old = "const pid_t result = waitpid(pid_, &status, WNOHANG);\n"
+    for name, file in (("browser", "browser/launcher"), ("doom", "doom/launcher"),
+                       ("media", "media/launcher"), ("API 2", "plugin_api/launcher"),
+                       ("retroarch", "retroarch/launcher"), ("streams", "streams/launcher"),
+                       ("telegram", "telegram/launcher"), ("recorder", "recorder/service")):
+        path = "AERA_16.0/bootable/recovery/aeraui/features/%s.cpp" % file
+        s = open(path).read()
+        assert s.count(old) == 1, "plugin status check not found in " + path
+        s = s.replace(old, old + '  if (result == pid_ && status != 0)\n'
+                      '    fprintf(stderr, "E:AERA plugin %s: ended (signal=%%d exit=%%d)\\n",\n'
+                      '            WIFSIGNALED(status) ? WTERMSIG(status) : 0,\n'
+                      '            WIFEXITED(status) ? WEXITSTATUS(status) : 0);\n' % name, 1)
+        if "#include <cstdio>\n" not in s:
+            s = s.replace("#include <sys/wait.h>\n", "#include <sys/wait.h>\n#include <cstdio>\n", 1)
+        open(path, "w").write(s)
+        print("patched plugin exit log", path)
+
+
 def patch_browser_gpu():
     """Start kgsl when the browser opens instead of at every boot."""
     path = "AERA_16.0/bootable/recovery/aeraui/features/browser/jail_main.cpp"
@@ -444,6 +464,7 @@ if __name__ == "__main__":
     patch_tools_log()
     patch_operation_log()
     patch_jail_proc_mount()
+    patch_plugin_exit_log()
     patch_browser_gpu()
     patch_renderer()
     patch_manual_wifi_button()

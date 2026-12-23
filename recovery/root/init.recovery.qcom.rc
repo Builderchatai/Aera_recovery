@@ -31,13 +31,6 @@ import /init.recovery.qcom_decrypt.rc
 import /init.recovery.wifi.rc
 import /init.recovery.gpu.rc
 
-service vendor.qti.vibrator /system/bin/vendor.qti.hardware.vibrator.service
-    user root
-    group root
-    disabled
-    setenv LD_LIBRARY_PATH /vendor/lib64:/vendor/lib:/system/lib64:/system/lib:/sbin
-    seclabel u:r:recovery:s0
-
 service vibratorfeature-hal-1-0 /system/bin/vendor.xiaomi.hardware.vibratorfeature@1.0-service
     user root
     group root
@@ -97,7 +90,6 @@ on boot
     start miatoll-flashlight
     chmod 0777 /system/bin/unified-script.sh
     start unified-script
-    start vendor.qti.vibrator
     setprop sys.usb.config adb
 #
 

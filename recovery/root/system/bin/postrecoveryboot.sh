@@ -34,7 +34,7 @@ set_read_write_partitions() {
 }
 
 # --- #
-F=$(getprop "ro.orangefox.fastbootd"); # don't run this in fastbootd mode
+F=$(getprop "ro.aera.fastbootd"); # don't run this in fastbootd mode
 if [ "$F" != "1" ]; then
 	set_read_write_partitions;
 	/sbin/prune_historic_logs.sh "7";

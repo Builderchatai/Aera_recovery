@@ -10,7 +10,7 @@ on:
         options: [FBEv2, FBEv1]
   push:
     branches: [main, 'arena/**']
-    paths-ignore: ['**.md', 'reference/**']
+    paths-ignore: ['**.md', 'reference/**', '.github/workflows/recover-reference.yml']
 
 permissions:
   contents: read
