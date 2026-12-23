@@ -213,10 +213,13 @@ def patch_plugin_exit_log():
         path = "AERA_16.0/bootable/recovery/aeraui/features/%s.cpp" % file
         s = open(path).read()
         assert s.count(old) == 1, "plugin status check not found in " + path
-        s = s.replace(old, old + '  if (result == pid_ && status != 0)\n'
-                      '    fprintf(stderr, "E:AERA plugin %s: ended (signal=%%d exit=%%d)\\n",\n'
-                      '            WIFSIGNALED(status) ? WTERMSIG(status) : 0,\n'
-                      '            WIFEXITED(status) ? WEXITSTATUS(status) : 0);\n' % name, 1)
+        line = next(l for l in s.splitlines() if old.strip() in l)
+        pad = line[:len(line) - len(line.lstrip())]
+        s = s.replace(old, old +
+                      pad + 'if (result == pid_ && status != 0)\n' +
+                      pad + '  fprintf(stderr, "E:AERA plugin %s: ended (signal=%%d exit=%%d)\\n",\n' % name +
+                      pad + '          WIFSIGNALED(status) ? WTERMSIG(status) : 0,\n' +
+                      pad + '          WIFEXITED(status) ? WEXITSTATUS(status) : 0);\n', 1)
         if "#include <cstdio>\n" not in s:
             s = s.replace("#include <sys/wait.h>\n", "#include <sys/wait.h>\n#include <cstdio>\n", 1)
         open(path, "w").write(s)
