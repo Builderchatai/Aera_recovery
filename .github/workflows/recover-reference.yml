@@ -36,13 +36,24 @@ jobs:
             ( cd /tmp/u$side/root && find . \( -type f -o -type l \) | sed 's|^\./||' | sort ) > /tmp/$side.txt
           done
           d=reference/missing; mkdir -p $d
-          for side in old new; do
-            strings -n 5 /tmp/u$side/root/system/bin/recovery | sort -u > /tmp/s$side.txt
-            ( cd /tmp/u$side/root && find . -type f -print0 | sort -z | xargs -0 sha256sum | awk '{print $2, $1}' | sort -k1,1 ) > /tmp/h$side.txt
-          done
-          comm -23 /tmp/sold.txt /tmp/snew.txt > $d/recovery-strings-old-only.txt
-          comm -13 /tmp/sold.txt /tmp/snew.txt > $d/recovery-strings-new-only.txt
-          join /tmp/hold.txt /tmp/hnew.txt | awk '$2!=$3{print $1}' > $d/changed.txt
+          python3 - "$d" <<'PY'
+          import hashlib, os, re, sys
+          out = sys.argv[1]
+          def tree(side):
+              root, files = f"/tmp/u{side}/root", {}
+              for base, _, names in os.walk(root):
+                  for name in names:
+                      path = os.path.join(base, name)
+                      if not os.path.islink(path) and os.path.isfile(path):
+                          files[os.path.relpath(path, root)] = hashlib.sha256(open(path, "rb").read()).digest()
+              text = set(re.findall(rb"[\x20-\x7e]{5,}", open(root + "/system/bin/recovery", "rb").read()))
+              return files, {t.decode() for t in text}
+          (fo, so), (fn, sn) = tree("old"), tree("new")
+          put = lambda name, items: open(f"{out}/{name}", "w").write("\n".join(sorted(items)) + "\n")
+          put("recovery-strings-old-only.txt", so - sn)
+          put("recovery-strings-new-only.txt", sn - so)
+          put("changed.txt", [f for f in fo if f in fn and fo[f] != fn[f]])
+          PY
           for f in prop.default default.prop system/etc/prop.default; do
             [ -f /tmp/uold/root/$f ] || continue
             diff -u /tmp/uold/root/$f /tmp/unew/root/$f > $d/$(basename $f).diff || true
@@ -50,5 +61,5 @@ jobs:
           git config user.name github-actions[bot]
           git config user.email 41898282+github-actions[bot]@users.noreply.github.com
           git add -f $d
-          git commit -qm "reference: files that the current image lacks"
+          git diff --cached --quiet || git commit -qm "reference: files that the current image lacks"
           git push origin "HEAD:${GITHUB_REF_NAME}"
