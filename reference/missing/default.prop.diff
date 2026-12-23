@@ -1,0 +1,228 @@
+--- /tmp/uold/root/default.prop	1970-01-01 00:00:00.000000000 +0000
++++ /tmp/unew/root/default.prop	1970-01-01 00:00:00.000000000 +0000
+@@ -5,20 +5,20 @@
+ ro.product.system.brand=Xiaomi
+ ro.product.system.device=miatoll
+ ro.product.system.manufacturer=Xiaomi
+-ro.product.system.model=SM6250
++ro.product.system.model=Redmi Note 9 family
+ ro.product.system.name=aera_miatoll
+-ro.system.product.cpu.abilist=arm64-v8a
+-ro.system.product.cpu.abilist32=
++ro.system.product.cpu.abilist=arm64-v8a,armeabi-v7a,armeabi
++ro.system.product.cpu.abilist32=armeabi-v7a,armeabi
+ ro.system.product.cpu.abilist64=arm64-v8a
+-ro.system.build.date=Tue Dec 22 08:10:35 UTC 2026
+-ro.system.build.date.utc=1797927035
+-ro.system.build.fingerprint=Xiaomi/aera_miatoll/miatoll:99.87.36/BP2A.250605.031.A2/eng.runner:eng/test-keys
++ro.system.build.date=Wed Dec 23 13:55:19 UTC 2026
++ro.system.build.date.utc=1798034119
++ro.system.build.fingerprint=Xiaomi/aera_miatoll/miatoll:16/BP2A.250605.031.A2/eng.runner:eng/test-keys
+ ro.system.build.id=BP2A.250605.031.A2
+ ro.system.build.tags=test-keys
+ ro.system.build.type=eng
+ ro.system.build.version.incremental=eng.runner
+-ro.system.build.version.release=99.87.36
+-ro.system.build.version.release_or_codename=99.87.36
++ro.system.build.version.release=16
++ro.system.build.version.release_or_codename=16
+ ro.system.build.version.sdk=36
+ ro.system.build.version.sdk_full=36.0
+ ####################################
+@@ -26,7 +26,7 @@
+ ####################################
+ # begin build properties
+ ro.build.id=BP2A.250605.031.A2
+-ro.build.display.id=aera_miatoll-eng 99.87.36 BP2A.250605.031.A2 eng.runner test-keys
++ro.build.display.id=aera_miatoll-eng 16 BP2A.250605.031.A2 eng.runner test-keys
+ ro.build.version.incremental=eng.runner
+ ro.build.version.sdk=36
+ ro.build.version.sdk_full=36.0
+@@ -35,14 +35,14 @@
+ ro.build.version.codename=REL
+ ro.build.version.all_codenames=REL
+ ro.build.version.known_codenames=Base,Base11,Cupcake,Donut,Eclair,Eclair01,EclairMr1,Froyo,Gingerbread,GingerbreadMr1,Honeycomb,HoneycombMr1,HoneycombMr2,IceCreamSandwich,IceCreamSandwichMr1,JellyBean,JellyBeanMr1,JellyBeanMr2,Kitkat,KitkatWatch,Lollipop,LollipopMr1,M,N,NMr1,O,OMr1,P,Q,R,S,Sv2,Tiramisu,UpsideDownCake,VanillaIceCream,Baklava
+-ro.build.version.release=99.87.36
+-ro.build.version.release_or_codename=99.87.36
++ro.build.version.release=16
++ro.build.version.release_or_codename=16
+ ro.build.version.release_or_preview_display=16
+-ro.build.version.security_patch=2099-12-31
++ro.build.version.security_patch=2025-06-05
+ ro.build.version.base_os=
+ ro.build.version.min_supported_target_sdk=28
+-ro.build.date=Tue Dec 22 08:10:35 UTC 2026
+-ro.build.date.utc=1797927365
++ro.build.date=Wed Dec 23 13:55:19 UTC 2026
++ro.build.date.utc=1798034740
+ ro.build.type=eng
+ ro.build.user=runner
+ ro.build.host=ip-172-31-73-130
+@@ -55,7 +55,7 @@
+ # ro.build.product is obsolete; use ro.product.device
+ ro.build.product=miatoll
+ # Do not try to parse description or thumbprint
+-ro.build.description=aera_miatoll-eng 99.87.36 BP2A.250605.031.A2 eng.runner test-keys
++ro.build.description=aera_miatoll-eng 16 BP2A.250605.031.A2 eng.runner test-keys
+ # end build properties
+ ####################################
+ # from device/xiaomi/miatoll/system.prop
+@@ -143,7 +143,7 @@
+ persist.sys.usb.config=adb
+ ####################################
+ # Adding footer from :applied_backported_fixes
+-# with path /home/runner/_work/Ai_worker/Ai_worker/AERA_16.0/out/soong/.intermediates/build/make/backported_fixes/applied_backported_fixes/gen/applied_backported_fixes.prop
++# with path /home/runner/_work/Aera_recovery/Aera_recovery/AERA_16.0/out/soong/.intermediates/build/make/backported_fixes/applied_backported_fixes/gen/applied_backported_fixes.prop
+ ####################################
+ # The following backported fixes have been applied
+ # https://issuetracker.google.com/issues/350037023 with alias 1
+@@ -157,13 +157,13 @@
+ ro.product.vendor.brand=Xiaomi
+ ro.product.vendor.device=miatoll
+ ro.product.vendor.manufacturer=Xiaomi
+-ro.product.vendor.model=SM6250
++ro.product.vendor.model=Redmi Note 9 family
+ ro.product.vendor.name=aera_miatoll
+-ro.vendor.product.cpu.abilist=arm64-v8a
+-ro.vendor.product.cpu.abilist32=
++ro.vendor.product.cpu.abilist=arm64-v8a,armeabi-v7a,armeabi
++ro.vendor.product.cpu.abilist32=armeabi-v7a,armeabi
+ ro.vendor.product.cpu.abilist64=arm64-v8a
+-ro.vendor.build.date=Tue Dec 22 08:10:35 UTC 2026
+-ro.vendor.build.date.utc=1797927035
++ro.vendor.build.date=Wed Dec 23 13:55:19 UTC 2026
++ro.vendor.build.date.utc=1798034119
+ ####################################
+ # from android-info.prop
+ ####################################
+@@ -185,7 +185,7 @@
+ ro.product.first_api_level=30
+ ro.board.api_level=202504
+ ro.board.api_frozen=true
+-ro.vendor.build.security_patch=2099-12-31
++ro.vendor.build.security_patch=
+ ro.product.board=atoll
+ ro.board.platform=atoll
+ ro.hwui.use_vulkan=
+@@ -193,27 +193,20 @@
+ ####################################
+ # from variable PRODUCT_VENDOR_PROPERTIES
+ ####################################
+-# Removed by post_process_props.py because overridden by ro.zygote=zygote64
++# Removed by post_process_props.py because overridden by ro.zygote=zygote64_32
+ #ro.zygote?=zygote32
+ ro.recovery.usb.vid=18D1
+ ro.recovery.usb.adb.pid=D001
+ ro.recovery.usb.fastboot.pid=4EE0
+-ro.zygote=zygote64
+-dalvik.vm.dex2oat64.enabled=true
+-external_storage.projid.enabled=1
+-external_storage.casefold.enabled=1
+-external_storage.sdcardfs.enabled=0
++ro.zygote=zygote64_32
++ro.hardware.egl=adreno
++ro.hardware.gralloc=msmnile
+ ####################################
+ # from variable PRODUCT_DEFAULT_PROPERTY_OVERRIDES
+ ####################################
+ ####################################
+ # from variable PRODUCT_PROPERTY_OVERRIDES
+ ####################################
+-ro.crypto.dm_default_key.options_format.version=2
+-ro.crypto.volume.filenames_mode=aes-256-cts
+-ro.crypto.volume.metadata.method=dm-default-key
+-ro.crypto.volume.options=::v2
+-ro.twrp.support_ab_ota=false
+ ro.build.selinux=1
+ persist.sys.disable_rescue=true
+ # end of file
+@@ -224,20 +217,20 @@
+ ro.product.odm.brand=Xiaomi
+ ro.product.odm.device=miatoll
+ ro.product.odm.manufacturer=Xiaomi
+-ro.product.odm.model=SM6250
++ro.product.odm.model=Redmi Note 9 family
+ ro.product.odm.name=aera_miatoll
+-ro.odm.product.cpu.abilist=arm64-v8a
+-ro.odm.product.cpu.abilist32=
++ro.odm.product.cpu.abilist=arm64-v8a,armeabi-v7a,armeabi
++ro.odm.product.cpu.abilist32=armeabi-v7a,armeabi
+ ro.odm.product.cpu.abilist64=arm64-v8a
+-ro.odm.build.date=Tue Dec 22 08:10:35 UTC 2026
+-ro.odm.build.date.utc=1797927035
+-ro.odm.build.fingerprint=Xiaomi/aera_miatoll/miatoll:99.87.36/BP2A.250605.031.A2/eng.runner:eng/test-keys
++ro.odm.build.date=Wed Dec 23 13:55:19 UTC 2026
++ro.odm.build.date.utc=1798034119
++ro.odm.build.fingerprint=Xiaomi/aera_miatoll/miatoll:16/BP2A.250605.031.A2/eng.runner:eng/test-keys
+ ro.odm.build.id=BP2A.250605.031.A2
+ ro.odm.build.tags=test-keys
+ ro.odm.build.type=eng
+ ro.odm.build.version.incremental=eng.runner
+-ro.odm.build.version.release=99.87.36
+-ro.odm.build.version.release_or_codename=99.87.36
++ro.odm.build.version.release=16
++ro.odm.build.version.release_or_codename=16
+ ro.odm.build.version.sdk=36
+ ro.odm.build.version.sdk_full=36.0
+ ####################################
+@@ -251,17 +244,17 @@
+ ro.product.product.brand=Xiaomi
+ ro.product.product.device=miatoll
+ ro.product.product.manufacturer=Xiaomi
+-ro.product.product.model=SM6250
++ro.product.product.model=Redmi Note 9 family
+ ro.product.product.name=aera_miatoll
+-ro.product.build.date=Tue Dec 22 08:10:35 UTC 2026
+-ro.product.build.date.utc=1797927035
+-ro.product.build.fingerprint=Xiaomi/aera_miatoll/miatoll:99.87.36/BP2A.250605.031.A2/eng.runner:eng/test-keys
++ro.product.build.date=Wed Dec 23 13:55:19 UTC 2026
++ro.product.build.date.utc=1798034119
++ro.product.build.fingerprint=Xiaomi/aera_miatoll/miatoll:16/BP2A.250605.031.A2/eng.runner:eng/test-keys
+ ro.product.build.id=BP2A.250605.031.A2
+ ro.product.build.tags=test-keys
+ ro.product.build.type=eng
+ ro.product.build.version.incremental=eng.runner
+-ro.product.build.version.release=99.87.36
+-ro.product.build.version.release_or_codename=99.87.36
++ro.product.build.version.release=16
++ro.product.build.version.release_or_codename=16
+ ro.product.build.version.sdk=36
+ ro.product.build.version.sdk_full=36.0
+ ####################################
+@@ -286,17 +279,17 @@
+ ro.product.system_ext.brand=Xiaomi
+ ro.product.system_ext.device=miatoll
+ ro.product.system_ext.manufacturer=Xiaomi
+-ro.product.system_ext.model=SM6250
++ro.product.system_ext.model=Redmi Note 9 family
+ ro.product.system_ext.name=aera_miatoll
+-ro.system_ext.build.date=Tue Dec 22 08:10:35 UTC 2026
+-ro.system_ext.build.date.utc=1797927035
+-ro.system_ext.build.fingerprint=Xiaomi/aera_miatoll/miatoll:99.87.36/BP2A.250605.031.A2/eng.runner:eng/test-keys
++ro.system_ext.build.date=Wed Dec 23 13:55:19 UTC 2026
++ro.system_ext.build.date.utc=1798034119
++ro.system_ext.build.fingerprint=Xiaomi/aera_miatoll/miatoll:16/BP2A.250605.031.A2/eng.runner:eng/test-keys
+ ro.system_ext.build.id=BP2A.250605.031.A2
+ ro.system_ext.build.tags=test-keys
+ ro.system_ext.build.type=eng
+ ro.system_ext.build.version.incremental=eng.runner
+-ro.system_ext.build.version.release=99.87.36
+-ro.system_ext.build.version.release_or_codename=99.87.36
++ro.system_ext.build.version.release=16
++ro.system_ext.build.version.release_or_codename=16
+ ro.system_ext.build.version.sdk=36
+ ro.system_ext.build.version.sdk_full=36.0
+ ####################################
+@@ -306,8 +299,8 @@
+ #
+ # RECOVERY UI BUILD PROPERTIES
+ #
+-ro.bootimage.build.date.utc=1797927365
+-ro.build.date.utc_aera=1797927365
+-ro.bootimage.build.date.utc_aera=1797927365
++ro.bootimage.build.date.utc=1798034740
++ro.build.date.utc_aera=1798034740
++ro.bootimage.build.date.utc_aera=1798034740
+ ro.build.aera_codebase=2026-11-15 (1cabc50)
+-ro.build.aera_id=d6fbf9fe-38df-4676-bac7-68310d1728ee
++ro.build.aera_id=f24d3fa7-7e12-47c2-9c5e-64283cc151bf
