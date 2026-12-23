@@ -17,7 +17,7 @@ jobs:
     timeout-minutes: 30
     env:
       OLD: '51007061583'
-      NEW: '51347052120'
+      NEW: '51355571541'
     steps:
       - uses: actions/checkout@v4
       - name: Compare
@@ -52,7 +52,19 @@ jobs:
           put = lambda name, items: open(f"{out}/{name}", "w").write("\n".join(sorted(items)) + "\n")
           put("recovery-strings-old-only.txt", so - sn)
           put("recovery-strings-new-only.txt", sn - so)
-          put("changed.txt", [f for f in fo if f in fn and fo[f] != fn[f]])
+          changed = sorted(f for f in fo if f in fn and fo[f] != fn[f])
+          put("changed.txt", changed)
+          put("missing.txt", [f for f in fo if f not in fn])
+          put("added.txt", [f for f in fn if f not in fo])
+          import difflib
+          with open(f"{out}/changed.diff", "w") as log:
+              for f in changed:
+                  a, b = (open(f"/tmp/u{side}/root/{f}", "rb").read() for side in ("old", "new"))
+                  if b"\0" in a + b or "ramdisk-files" in f:
+                      log.write(f"### {f}: binary or list, {len(a)} -> {len(b)} bytes\n")
+                      continue
+                  a, b = (t.decode(errors="replace").splitlines() for t in (a, b))
+                  log.write("\n".join(difflib.unified_diff(a, b, "old/" + f, "new/" + f, "", "", 1)) + "\n")
           PY
           for f in prop.default default.prop system/etc/prop.default; do
             [ -f /tmp/uold/root/$f ] || continue

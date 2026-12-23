@@ -24,6 +24,18 @@ running. After a failure sound stays off until the next reboot, or until
     aera-audio-bridge --test    # two second tone, no plugin needed
     grep aera-audio /tmp/recovery.log
 
+A plugin that stops by itself leaves a line with its exit code:
+
+    grep 'AERA plugin' /tmp/recovery.log
+
+## Decryption
+
+The image reports version 99.87.36 and security patch 2099-12-31, because
+Keymaster refuses keys made under a newer version than the one that is running.
+At boot `prepdecrypt.sh` replaces both with the values of the installed ROM. For
+FBEv2, the `/data` flags come from the fstab of the ROM; the fstab in this tree is
+the fallback.
+
 ## GPU
 
 A normal boot does not touch the GPU; the UI uses the software renderer. Opening
