@@ -373,6 +373,12 @@ def patch_renderer():
             static_cast<int64_t>(y) * height_ / physical_height_);
     }
     const auto *source = reinterpret_cast<const uint32_t *>(pixels);
+    if (landscape_) {
+      PresentRotated(source, surface, source_x, source_y);
+      if (gr_drm_present(target) != 0) return false;
+      next_software_scanout_ = 1U - index;
+      return true;
+    }
     // Scale into cached memory and copy whole rows. The scanout buffer is
     // write-combined, so reading an earlier row back from it would be slow.
     static std::vector<uint32_t> row;
@@ -390,8 +396,124 @@ def patch_renderer():
     }
 '''
     assert old in s, "software scaler baseline not found"
+    s = s.replace(old, new, 1)
+
+    # In landscape LVGL draws a height_ x width_ picture and leaves the rotation
+    # to the driver. Upstream only does that on the GPU path; the software path
+    # read the picture with the portrait row length and showed garbage.
+    old = "  bool PresentScaledSoftware(const uint8_t *pixels) {\n"
+    new = '''  // Turns the landscape picture onto the portrait panel. The direction is the
+  // one SetPointer() assumes for the software renderer: panel (x, y) shows
+  // picture (height_ - 1 - y, x). Works in strips of 32 panel rows, so that
+  // neighbouring source pixels are used while they are in the CPU cache.
+  void PresentRotated(const uint32_t *source, GRSurface *surface,
+                      const std::vector<uint32_t> &source_x,
+                      const std::vector<int32_t> &source_y) {
+    constexpr int32_t kStrip = 32;
+    const size_t stride = lv_draw_buf_width_to_stride(
+        static_cast<uint32_t>(height_), LV_COLOR_FORMAT_XRGB8888) / sizeof(uint32_t);
+    static std::vector<uint32_t> strip;
+    strip.resize(static_cast<size_t>(physical_width_) * kStrip);
+    for (int32_t top = 0; top < physical_height_; top += kStrip) {
+      const int32_t rows = std::min(kStrip, physical_height_ - top);
+      for (int32_t x = 0; x < physical_width_; ++x) {
+        const uint32_t *line = source + static_cast<size_t>(source_x[x]) * stride +
+                               (height_ - 1);
+        uint32_t *output = strip.data() + x;
+        for (int32_t row = 0; row < rows; ++row)
+          output[static_cast<size_t>(row) * physical_width_] = line[-source_y[top + row]];
+      }
+      for (int32_t row = 0; row < rows; ++row)
+        std::memcpy(surface->data + static_cast<size_t>(top + row) * surface->row_bytes,
+                    strip.data() + static_cast<size_t>(row) * physical_width_,
+                    static_cast<size_t>(physical_width_) * sizeof(uint32_t));
+    }
+  }
+
+''' + old
+    assert s.count(old) == 1, "software present function not found"
     open(path, "w").write(s.replace(old, new, 1))
     print("patched GPU gate and cached scaler", path)
+
+
+def patch_media_storage():
+    """AERA Media only lists internal storage. Add the microSD card and USB
+    storage. The player (a signed plugin) accepts nothing outside /sdcard/, so
+    inside its jail the volumes appear, read-only, as folders of /sdcard."""
+    base = "AERA_16.0/bootable/recovery/aeraui/"
+
+    def edit(name, pairs):
+        s = open(base + name).read()
+        for old, new in pairs:
+            assert s.count(old) == 1, name + ": baseline not found: " + old[:60]
+            s = s.replace(old, new, 1)
+        open(base + name, "w").write(s)
+        print("patched media storage", base + name)
+
+    edit("features/browser/jail_main.cpp", [
+        ("  if (retroarch) {\n    const int sdcard = openat(directory, \"sdcard\",\n",
+         '''  if (media) {
+    const int sdcard = openat(directory, "sdcard",
+        O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+    if (sdcard < 0) Die("media library mount point");
+    for (const char *name : {"internal", "external_sd", "usb_otg"})
+      if (mkdirat(sdcard, name, 0755) && errno != EEXIST)
+        Die("media library mount point");
+    close(sdcard);
+  }
+  if (retroarch) {
+    const int sdcard = openat(directory, "sdcard",
+'''),
+        ('''  } else if (media && !access("/sdcard", R_OK)) {
+    Check(minijail_bind(jail, "/sdcard", "/sdcard", 0),
+          "read-only media library");
+''',
+         '''  } else if (media) {
+    if (!access("/sdcard", R_OK))
+      Check(minijail_bind(jail, "/sdcard", "/sdcard/internal", 0),
+            "read-only media library");
+    if (!access("/external_sd", R_OK))
+      Check(minijail_bind(jail, "/external_sd", "/sdcard/external_sd", 0),
+            "read-only microSD media");
+    if (!access("/usb_otg", R_OK))
+      Check(minijail_bind(jail, "/usb_otg", "/sdcard/usb_otg", 0),
+            "read-only USB media");
+'''),
+    ])
+    edit("features/media/session.cpp", [
+        ('''  if (text) snprintf(message.text, sizeof(message.text), "%s", text);
+''',
+         '''  if (text) {
+    // Where the jail mounts each volume; see jail_main.cpp.
+    const char *prefix = "";
+    if (kind == Kind::kOpen || kind == Kind::kThumbnail) {
+      if (!strncmp(text, "/sdcard/", 8)) {
+        prefix = "/sdcard/internal";
+        text += 7;
+      } else if (!strncmp(text, "/external_sd/", 13) ||
+                 !strncmp(text, "/usb_otg/", 9)) {
+        prefix = "/sdcard";
+      }
+    }
+    snprintf(message.text, sizeof(message.text), "%s%s", prefix, text);
+  }
+'''),
+        ("#include <cstdio>\n", "#include <cstdio>\n#include <cstring>\n"),
+    ])
+    edit("scenes/media_scene.cpp", [
+        ('''                           "/sdcard/AERA"})
+    ScanMedia(root, 0, files);
+''',
+         '''                           "/sdcard/AERA"})
+    ScanMedia(root, 0, files);
+  for (const std::string volume : {"/external_sd", "/usb_otg"}) {
+    // Depth 5 is the limit: only the files at the top, not the whole card.
+    ScanMedia(volume, 5, files);
+    for (const char *folder : {"/Music", "/Movies", "/Download", "/DCIM", "/AERA"})
+      ScanMedia(volume + folder, 0, files);
+  }
+'''),
+    ])
 
 
 def patch_manual_wifi_button():
@@ -470,5 +592,6 @@ if __name__ == "__main__":
     patch_plugin_exit_log()
     patch_browser_gpu()
     patch_renderer()
+    patch_media_storage()
     patch_manual_wifi_button()
     patch_terminal()

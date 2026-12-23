@@ -95,5 +95,7 @@ on boot
 
 # AERA Terminal/console pseudoterminal support.
 on init
+    # The card is mounted at /external_sd, the path the AERA plugins use.
+    symlink /external_sd /sdcard1
     mkdir /dev/pts 0755 root root
     mount devpts devpts /dev/pts mode=600 noexec nosuid

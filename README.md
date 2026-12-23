@@ -28,6 +28,18 @@ A plugin that stops by itself leaves a line with its exit code:
 
     grep 'AERA plugin' /tmp/recovery.log
 
+
+## Landscape and media storage
+
+Landscape works with the software renderer too: `patch_ui.py` turns the picture
+while copying it to the screen. AERA itself only does this on the GPU path.
+
+The microSD card is mounted at `/external_sd` (`/sdcard1` is a link to it),
+because that is the path the AERA plugins use. AERA Media also lists the card and
+USB storage: files at the top level and in `Music`, `Movies`, `Download`, `DCIM`
+and `AERA`. The storage must be mounted before AERA Media is opened, and the list
+stops at 400 files, internal storage first.
+
 ## Decryption
 
 The image reports version 99.87.36 and security patch 2099-12-31, because
