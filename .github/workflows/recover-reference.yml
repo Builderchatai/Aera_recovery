@@ -38,7 +38,7 @@ jobs:
           d=reference/missing; mkdir -p $d
           for side in old new; do
             strings -n 5 /tmp/u$side/root/system/bin/recovery | sort -u > /tmp/s$side.txt
-            ( cd /tmp/u$side/root && find . -type f -print0 | sort -z | xargs -0 sha256sum | awk '{print $2, $1}' ) > /tmp/h$side.txt
+            ( cd /tmp/u$side/root && find . -type f -print0 | sort -z | xargs -0 sha256sum | awk '{print $2, $1}' | sort -k1,1 ) > /tmp/h$side.txt
           done
           comm -23 /tmp/sold.txt /tmp/snew.txt > $d/recovery-strings-old-only.txt
           comm -13 /tmp/sold.txt /tmp/snew.txt > $d/recovery-strings-new-only.txt
