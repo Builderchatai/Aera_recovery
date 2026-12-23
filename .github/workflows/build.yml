@@ -114,14 +114,17 @@ jobs:
           cd AERA_16.0
           sync_src() {
             repo init -u https://github.com/AERA-Recovery/android_manifest.git -b aera-16.0 --depth=1 &&
-            repo sync -c --force-sync --no-clone-bundle --no-tags -j"$(( $(nproc) * 2 ))"
+            timeout -k 30 25m repo sync -c --force-sync --no-clone-bundle --no-tags \
+              -j"$(( $(nproc) * 2 ))"
           }
           if [ -d .repo ]; then
             repo forall -c 'git reset -q --hard && git clean -qfd' || true
             rm -rf out device/xiaomi/miatoll
           fi
-          if ! sync_src; then
-            echo "Sync failed, retrying from scratch"
+          # A sync normally takes about 12 minutes but can hang on one download.
+          # The second attempt continues with what is already there.
+          if ! sync_src && ! sync_src; then
+            echo "::warning::Sync failed twice, retrying from scratch"
             find . -mindepth 1 -maxdepth 1 -exec rm -rf {} +
             sync_src || exit 1
           fi
