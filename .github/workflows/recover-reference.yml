@@ -35,15 +35,18 @@ jobs:
             python3 tools/unpack_image.py "$img" /tmp/u$side
             ( cd /tmp/u$side/root && find . \( -type f -o -type l \) | sed 's|^\./||' | sort ) > /tmp/$side.txt
           done
-          d=reference/missing; rm -rf $d; mkdir -p $d/root
-          comm -23 /tmp/old.txt /tmp/new.txt > $d/missing.txt
-          comm -13 /tmp/old.txt /tmp/new.txt > $d/added.txt
-          cp /tmp/new/check.log $d/ || true
-          ls -la /tmp/new/image > $d/image.txt || find /tmp/new -name '*.img' -printf '%s %p\n' > $d/image.txt
-          ( cd /tmp/uold/root && grep -E '\.so$|/bin/|\.rc$|\.xml$' "$GITHUB_WORKSPACE/$d/missing.txt" |
-              xargs -r -d '\n' cp -P --parents -t "$GITHUB_WORKSPACE/$d/root" )
-          find $d/root -type f -size +20M -delete
-          du -sh $d; cat $d/missing.txt
+          d=reference/missing; mkdir -p $d
+          for side in old new; do
+            strings -n 5 /tmp/u$side/root/system/bin/recovery | sort -u > /tmp/s$side.txt
+            ( cd /tmp/u$side/root && find . -type f -print0 | sort -z | xargs -0 sha256sum | awk '{print $2, $1}' ) > /tmp/h$side.txt
+          done
+          comm -23 /tmp/sold.txt /tmp/snew.txt > $d/recovery-strings-old-only.txt
+          comm -13 /tmp/sold.txt /tmp/snew.txt > $d/recovery-strings-new-only.txt
+          join /tmp/hold.txt /tmp/hnew.txt | awk '$2!=$3{print $1}' > $d/changed.txt
+          for f in prop.default default.prop system/etc/prop.default; do
+            [ -f /tmp/uold/root/$f ] || continue
+            diff -u /tmp/uold/root/$f /tmp/unew/root/$f > $d/$(basename $f).diff || true
+          done
           git config user.name github-actions[bot]
           git config user.email 41898282+github-actions[bot]@users.noreply.github.com
           git add -f $d
