@@ -85,6 +85,14 @@ jobs:
           sudo curl -fsSL https://storage.googleapis.com/git-repo-downloads/repo -o /usr/local/bin/repo
           sudo chmod 0755 /usr/local/bin/repo
           df -h /; nproc; free -h
+      - name: Compile the device programs with Clang
+        run: |
+          set -euo pipefail
+          # Same warnings as Android.bp, so mistakes show up before the long build.
+          command -v clang >/dev/null || sudo apt-get install -y -qq clang >/dev/null
+          clang -fsyntax-only -std=gnu17 -D_GNU_SOURCE -Wall -Wextra -Werror \
+            tree/aera-audio-bridge/aera-audio-bridge.c
+          for script in tree/recovery/root/system/bin/*.sh; do sh -n "$script"; done
       - name: Source tree cache
         continue-on-error: true
         uses: useblacksmith/stickydisk@v1
@@ -151,8 +159,14 @@ jobs:
             lunch twrp_miatoll-bp2a-eng && mka adbd recoveryimage -j"$(nproc)"
           }
           if ! build > >(tee "$GITHUB_WORKSPACE/build.log") 2>&1; then
-            grep -nE 'FAILED:|error:|ERROR|undefined symbol|ninja: ' "$GITHUB_WORKSPACE/build.log" |
-              grep -v 'Werror' | cut -c1-400 | head -9 | sed 's/^/::error title=Build::/'
+            # One annotation: GitHub shows only ten per step. "FAILED:" is
+            # followed by the output of the command that failed.
+            msg=$(sed 's/\x1b\[[0-9;]*m//g' "$GITHUB_WORKSPACE/build.log" |
+              grep -vE 'Command: |-Wredundant-name|^\[ *[0-9]+% ' |
+              grep -E -A25 '^FAILED:|(: |^)(fatal )?error: |^error:|ninja: error|undefined symbol' |
+              grep -vE '^(PWD=|.*prebuilts/clang/host)' | cut -c1-300 | head -90 |
+              sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}') || true
+            echo "::error title=Build::${msg:-see build.log}"
             exit 1
           fi
       - name: Check the image

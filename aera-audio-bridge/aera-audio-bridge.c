@@ -16,7 +16,9 @@
  * plus "speaker"): MultiMedia1 -> TERT_MI2S_RX, mono, S24_LE, 48 kHz.
  */
 
-#define _GNU_SOURCE
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE 1 /* struct ucred; Android's build defines it already */
+#endif
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -457,9 +459,10 @@ static bool WaitForCard(void) {
  * smart-amp algorithm stays at its default (off): it needs calibration data
  * that recovery does not have. */
 static bool RouteSpeaker(void) {
-  const bool format = SetControlEnum("TERT_MI2S_RX Channels", "One", true) &
-                      SetControlEnum("TERT_MI2S_RX Format", "S24_LE", true) &
-                      SetControlEnum("TERT_MI2S_RX SampleRate", "KHZ_48", true);
+  const bool channels = SetControlEnum("TERT_MI2S_RX Channels", "One", true);
+  const bool width = SetControlEnum("TERT_MI2S_RX Format", "S24_LE", true);
+  const bool rate = SetControlEnum("TERT_MI2S_RX SampleRate", "KHZ_48", true);
+  const bool format = channels && width && rate;
   SetControlEnum("TAS2562 Left Speaker Switch", "On", false);
   return SetControlBool("TERT_MI2S_RX Audio Mixer MultiMedia1", 1, true) && format;
 }
