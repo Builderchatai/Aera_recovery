@@ -80,6 +80,11 @@ static const char kFirmwareDir[] = "/vendor/firmware";
 static const char kFirmwarePath[] = "/sys/module/firmware_class/parameters/path";
 /* MultiMedia1. Only this front end is routed to the speaker. */
 static const char kPcmPath[] = "/dev/snd/pcmC0D0p";
+/* A plugin socket takes its send buffer size from here when it is created. The
+ * default (208 KiB) holds more than half a second of sound, which the user would
+ * hear as a delay in games. The old value comes back when the bridge exits. */
+static const char kSendBufferPath[] = "/proc/sys/net/core/wmem_default";
+static const char kSendBuffer[] = "49152";
 
 static volatile sig_atomic_t g_stop = 0;
 
@@ -846,7 +851,13 @@ int main(int argc, char** argv) {
     close(server);
     return 70;
   }
+  /* Only change this while owning the socket name: the previous bridge restores
+   * the value before it gives the name up. */
+  char send_buffer[32] = "";
+  const bool changed = ReadText(kSendBufferPath, send_buffer, sizeof(send_buffer)) &&
+                       WriteText(kSendBufferPath, kSendBuffer);
   Serve(server);
+  if (changed) WriteText(kSendBufferPath, send_buffer);
   close(server);
   return 0;
 }
