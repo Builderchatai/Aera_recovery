@@ -1,0 +1,43 @@
+gone since the previous image: sbin/aapt
+gone since the previous image: sbin/lz4
+gone since the previous image: system/bin/bootctl
+gone since the previous image: system/bin/dmctl
+gone since the previous image: system/bin/dmuserd
+gone since the previous image: system/bin/lpadd
+gone since the previous image: system/bin/lpdump
+gone since the previous image: system/bin/lpdumpd
+gone since the previous image: system/bin/lpflash
+gone since the previous image: system/bin/lpmake
+gone since the previous image: system/bin/lptools
+gone since the previous image: system/bin/lpunpack
+gone since the previous image: system/bin/vendor.qti.hardware.vibrator.service
+gone since the previous image: system/etc/firmware/wlan/qca_cld/WCNSS_qcom_cfg.ini
+gone since the previous image: system/lib64/android.hardware.common-V2-ndk.so
+gone since the previous image: system/lib64/android.hardware.graphics.allocator-V2-ndk.so
+gone since the previous image: system/lib64/android.hardware.graphics.allocator@2.0.so
+gone since the previous image: system/lib64/android.hardware.graphics.allocator@3.0.so
+gone since the previous image: system/lib64/android.hardware.graphics.allocator@4.0.so
+gone since the previous image: system/lib64/android.hardware.graphics.common-V7-ndk.so
+gone since the previous image: system/lib64/android.hardware.graphics.common@1.0.so
+gone since the previous image: system/lib64/android.hardware.graphics.common@1.1.so
+gone since the previous image: system/lib64/android.hardware.graphics.common@1.2.so
+gone since the previous image: system/lib64/android.hardware.graphics.mapper@2.0.so
+gone since the previous image: system/lib64/android.hardware.graphics.mapper@2.1.so
+gone since the previous image: system/lib64/android.hardware.graphics.mapper@3.0.so
+gone since the previous image: system/lib64/android.hardware.graphics.mapper@4.0.so
+gone since the previous image: system/lib64/egl/libEGL_adreno.so
+gone since the previous image: system/lib64/egl/libGLESv2_adreno.so
+gone since the previous image: system/lib64/libadreno_utils.so
+gone since the previous image: system/lib64/libgralloctypes.so
+gone since the previous image: system/lib64/libgsl.so
+gone since the previous image: system/lib64/libjson.so
+gone since the previous image: system/lib64/libllvm-glnext.so
+gone since the previous image: system/lib64/liblpdump.so
+gone since the previous image: system/lib64/liblpdump_interface-cpp.so
+gone since the previous image: system/lib64/libnativewindow.so
+gone since the previous image: system/lib64/libprotobuf-cpp-full.so
+gone since the previous image: system/lib64/libui.so
+39 files gone, 2 errors
+error: system/bin/pd-mapper: pd-mapper needs missing libjson.so
+error: system/bin/pd-mapper: pd-mapper has unresolved json_object_array_get_idx, json_object_array_length, json_object_from_file, json_object_get_int, json_object_get_string, json_object_object_get_ex
+::error title=Image check::system/bin/pd-mapper: pd-mapper needs missing libjson.so%0Asystem/bin/pd-mapper: pd-mapper has unresolved json_object_array_get_idx, json_object_array_length, json_object_from_file, json_object_get_int, json_object_get_string, json_object_object_get_ex

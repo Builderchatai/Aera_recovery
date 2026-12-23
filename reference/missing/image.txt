@@ -1,0 +1,4 @@
+total 131080
+drwxr-xr-x 2 runner runner      4096 Dec 23 14:08 .
+drwxr-xr-x 3 runner runner      4096 Dec 23 14:08 ..
+-rw-r--r-- 1 runner runner 134217728 Dec 23 14:08 AERA-R1.0-Alpha-Unofficial-miatoll.img
