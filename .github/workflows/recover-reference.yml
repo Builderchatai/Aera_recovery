@@ -1,6 +1,6 @@
-# One-shot: unpack earlier recovery images from Builderchatai/Ai_worker so the
-# files of the vanished ofox_device_miatoll repo can be put under version control.
-name: Recover reference files
+# One-shot: compare an image of this repository with the last known good image
+# of Builderchatai/Ai_worker and commit the files that the new one lacks.
+name: Recover missing files
 
 on:
   push:
@@ -15,68 +15,37 @@ jobs:
   recover:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      OLD: '51007061583'
+      NEW: '51347052120'
     steps:
       - uses: actions/checkout@v4
-      - name: Unpack images
+      - name: Compare
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           sudo apt-get update -qq
-          sudo apt-get install -y -qq lz4 cpio xz-utils zstd >/dev/null
-          cat > /tmp/unpack.py <<'PY'
-          import struct, sys, subprocess, pathlib
-          img, out = pathlib.Path(sys.argv[1]).read_bytes(), pathlib.Path(sys.argv[2])
-          out.mkdir(parents=True, exist_ok=True)
-          assert img[:8] == b"ANDROID!"
-          k, _, r, _, s, _, _, page, ver = struct.unpack("<9I", img[8:44])
-          up = lambda n: (n + page - 1) // page * page
-          off = page + up(k)
-          rd = img[off:off + r]
-          print("header", ver, "kernel", k, "ramdisk", r, rd[:6].hex())
-          if rd[:2] == b"\x1f\x8b": cmd = ["gzip", "-dc"]
-          elif rd[:4] in (b"\x02\x21\x4c\x18", b"\x04\x22\x4d\x18"): cmd = ["lz4", "-dc"]
-          elif rd[:6] == b"\xfd7zXZ\0": cmd = ["xz", "-dc"]
-          elif rd[:3] == b"\x5d\0\0": cmd = ["xz", "--format=lzma", "-dc"]
-          else: raise SystemExit("unknown ramdisk compression")
-          cpio = subprocess.run(cmd, input=rd, stdout=subprocess.PIPE).stdout
-          root = out / "root"; root.mkdir(exist_ok=True)
-          subprocess.run(["cpio", "-idm", "--no-absolute-filenames", "--quiet"], input=cpio, cwd=root)
-          (out / "cmdline.txt").write_bytes(img[64:576].split(b"\0")[0] + img[608:1632].split(b"\0")[0] + b"\n")
-          PY
-          for run in 51007061583 51115785467; do
-            gh run download "$run" -R Builderchatai/Ai_worker -n "AERA-miatoll-FBEv2-$run" -D "/tmp/$run"
-            find "/tmp/$run" -type f -printf '%s %p\n'
-            img=$(find "/tmp/$run" -name 'AERA*.img' | head -1)
-            [ -n "$img" ] || img=$(find "/tmp/$run" -name 'recovery.img' | head -1)
-            python3 /tmp/unpack.py "$img" "/tmp/u$run"
+          sudo apt-get install -y -qq lz4 cpio xz-utils >/dev/null
+          gh run download "$OLD" -R Builderchatai/Ai_worker -n "AERA-miatoll-FBEv2-$OLD" -D /tmp/old
+          gh run download "$NEW" -n "AERA-miatoll-FBEv2-$NEW" -D /tmp/new
+          for side in old new; do
+            img=$(find /tmp/$side -name 'AERA*.img' | head -1)
+            [ -n "$img" ] || img=$(find /tmp/$side -name recovery.img | head -1)
+            python3 tools/unpack_image.py "$img" /tmp/u$side
+            ( cd /tmp/u$side/root && find . \( -type f -o -type l \) | sed 's|^\./||' | sort ) > /tmp/$side.txt
           done
-      - name: Commit the interesting subset
-        run: |
-          set -euo pipefail
-          for run in 51007061583 51115785467; do
-            d="reference/$run"; mkdir -p "$d/root"
-            cp "/tmp/u$run/cmdline.txt" "$d/"
-            ( cd "/tmp/u$run/root" && find . -type l -printf '%p -> %l\n' | sort ) > "$d/symlinks.txt"
-            ( cd "/tmp/u$run/root" && find . -type f -printf '%m %s %p\n' | sort -k3 ) > "$d/files.txt"
-            ( cd "/tmp/u$run/root" && find . -type f -print0 | sort -z | xargs -0 sha256sum ) > "$d/sha256.txt"
-            # Every script and config, regardless of location.
-            ( cd "/tmp/u$run/root" && find . -type f -size -400k \( -name '*.rc' -o -name '*.sh' -o -name '*.xml' \
-                -o -name '*.conf' -o -name '*.ini' -o -name '*.fstab' -o -name '*.prop' -o -name '*.txt' \
-                -o -name '*.json' -o -name '*.jsn' -o -name '*.flags' -o -name 'sec_config' \) -print0 \
-              | xargs -0 cp --parents -t "$GITHUB_WORKSPACE/$d/root" )
-          done
-          # Device binaries: the whole vendor tree plus helper daemons and
-          # graphics libraries that live in /system.
-          d=reference/51007061583
-          ( cd /tmp/u51007061583/root
-            { [ -d vendor ] && find vendor odm -type f 2>/dev/null
-              find system/bin -type f | grep -E '/(qrtr-ns|rmt_storage|pd-mapper|tftp_server|pm-service|pm-proxy|irsc_util|cnss-daemon|aera-[^/]*|vndservicemanager|wpa_supplicant)$'
-              find system/lib64 -type f | grep -iE 'egl|gles|adreno|gsl|gralloc|llvm|nativewindow|libui\.so|mapper|allocator|qmi|qrtr|qsocket|peripheral|mdmdetect|libdiag|libdsutils|libidl|cld80211|libtinyalsa'
-            } | sort -u | grep -v -E 'aera-audio-null' | xargs -d '\n' cp --parents -t "$GITHUB_WORKSPACE/$d/root" )
-          du -sh reference/*
+          d=reference/missing; rm -rf $d; mkdir -p $d/root
+          comm -23 /tmp/old.txt /tmp/new.txt > $d/missing.txt
+          comm -13 /tmp/old.txt /tmp/new.txt > $d/added.txt
+          cp /tmp/new/check.log $d/ || true
+          ls -la /tmp/new/image > $d/image.txt || find /tmp/new -name '*.img' -printf '%s %p\n' > $d/image.txt
+          ( cd /tmp/uold/root && grep -E '\.so$|/bin/|\.rc$|\.xml$' "$GITHUB_WORKSPACE/$d/missing.txt" |
+              xargs -r -d '\n' cp -P --parents -t "$GITHUB_WORKSPACE/$d/root" )
+          find $d/root -type f -size +20M -delete
+          du -sh $d; cat $d/missing.txt
           git config user.name github-actions[bot]
           git config user.email 41898282+github-actions[bot]@users.noreply.github.com
-          git add -f reference
-          git commit -qm "reference: files recovered from earlier recovery images"
+          git add -f $d
+          git commit -qm "reference: files that the current image lacks"
           git push origin "HEAD:${GITHUB_REF_NAME}"
