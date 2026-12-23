@@ -1,1 +1,50 @@
-# Aera_recovery
+# AERA Recovery for miatoll
+
+Device tree, kernel recipe and patches that build
+[AERA Recovery](https://github.com/AERA-Recovery) 16.0 for the Xiaomi miatoll
+family (curtana, joyeuse, excalibur, gram; SM7125, 128 MiB A-only recovery).
+
+Nothing in this tree is confirmed on a phone unless a commit says so.
+
+## Build
+
+GitHub Actions, *Build AERA Recovery (miatoll)*. Choose the variant that matches
+the installed ROM: `FBEv2` (default) or `FBEv1`. The artifact contains the image,
+its SHA-256, the build log and the image check. Pushes to `main` and `arena/**`
+build FBEv2.
+
+## Audio
+
+`aera-audio-bridge` plays the sound of AERA plugins on the phone speaker. AERA
+starts it together with a plugin. The first stream boots the audio DSP; until the
+sound card is ready, audio is dropped at normal speed so that plugins keep
+running. After a failure sound stays off until the next reboot, or until
+`/tmp/.aera-adsp-unavailable` is deleted.
+
+    aera-audio-bridge --test    # two second tone, no plugin needed
+    grep aera-audio /tmp/recovery.log
+
+## GPU
+
+A normal boot does not touch the GPU; the UI uses the software renderer. Opening
+the browser plugin starts the kernel GPU driver, because the browser needs it.
+
+GPU rendering of the UI is experimental:
+
+    aera-gpu.sh test       # check the GPU stack, the running UI is not changed
+    aera-gpu.sh enable     # run the test, then use the GPU from the next boot on
+    aera-gpu.sh disable    # back to software from the next boot on
+
+If two boots of a build do not get a picture on the screen with the GPU, the next
+one uses the software renderer. This does not add hardware video decoding.
+
+## Layout
+
+| Path | Content |
+| --- | --- |
+| `recovery/root` | files copied into the ramdisk: init scripts, Wi-Fi, GPU |
+| `recovery/FBEv1`, `recovery/FBEv2` | fstab and flags of each encryption variant |
+| `prebuilt` | firmware, vendor daemons and libraries, FBEv1 kernel |
+| `kernel` | FBEv2 kernel recipe with pinned sources |
+| `tools` | patches for the AERA source, image unpacker and image check |
+| `reference` | files recovered from earlier images, not used by the build |
