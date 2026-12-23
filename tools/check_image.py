@@ -67,7 +67,9 @@ def info(path):
         needed = re.findall(r"\(NEEDED\).*\[(.*?)\]", readelf("-d", path))
         defined, undefined = set(), set()
         for line in readelf("--dyn-syms", path).splitlines():
-            part = line.split()
+            # IFUNC symbols (memcpy, strlen, ... in bionic) have a type column
+            # with a space in it, which would shift the columns after it.
+            part = line.replace("<OS specific>: ", "OS").split()
             if len(part) < 8 or not part[0].endswith(":"):
                 continue
             name = part[7].split("@")[0]
@@ -121,5 +123,8 @@ for name in gone[:60]:
     print("gone since the previous image:", name)
 print(f"{len(gone)} files gone, {len(errors)} errors")
 for error in errors:
-    print(f"::error title=Image check::{error}")
+    print("error:", error)
+if errors:
+    # GitHub shows only ten annotations per step, so put all of them in one.
+    print("::error title=Image check::" + "%0A".join(errors))
 sys.exit(1 if errors else 0)

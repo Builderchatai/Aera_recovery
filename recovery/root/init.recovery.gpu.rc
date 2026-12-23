@@ -7,6 +7,14 @@ service aera-gpu /system/bin/sh /system/bin/aera-gpu.sh start
     group root
     seclabel u:r:recovery:s0
 
+# Only the kernel driver, started by aera-browser-jail for the browser plugin.
+service aera-gpu-kgsl /system/bin/sh /system/bin/aera-gpu.sh kgsl
+    disabled
+    oneshot
+    user root
+    group root
+    seclabel u:r:recovery:s0
+
 service aera-gpu-confirm /system/bin/sh /system/bin/aera-gpu.sh confirm
     disabled
     oneshot

@@ -2,17 +2,30 @@
  * Copyright (C) 2026 AERA Recovery Project contributors
  * SPDX-License-Identifier: Apache-2.0
  *
- * Speaker-only ALSA audio bridge for Xiaomi miatoll (atoll, TAS2562)
- * in recovery. Implements the AERA abstract-socket audio protocol using
- * bionic's <sound/asound.h> UAPI ioctls without tinyalsa. Audio is routed
- * only to the TERT_MI2S_RX / TAS2562 speaker path.
+ * Speaker bridge for Xiaomi miatoll (SM7125 "atoll", one TAS2562 amplifier).
+ *
+ * AERA starts "aera-audio-bridge --browser-audio" next to every plugin that can
+ * play sound. Plugins are sandboxed and only see one abstract socket, to which
+ * they send fixed 48 kHz stereo S16 PCM. Up to four streams are mixed.
+ *
+ * The audio DSP is started when the first stream arrives, on its own thread:
+ * until it is ready, and whenever it is unusable, streams are consumed in real
+ * time and dropped, so that a video or a game never freezes because of sound.
+ *
+ * The routing follows the ROM (mixer_paths_wcd937x.xml, "deep-buffer-playback"
+ * plus "speaker"): MultiMedia1 -> TERT_MI2S_RX, mono, S24_LE, 48 kHz.
  */
 
 #define _GNU_SOURCE
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
+#include <poll.h>
+#include <pthread.h>
 #include <signal.h>
 #include <stdarg.h>
+#include <stdatomic.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -31,29 +44,55 @@
 
 #include <sound/asound.h>
 
-static const uid_t kBrowserUid = 99090;
-static const uid_t kTelegramUid = 99091;
-static const uid_t kMediaUid = 99092;
-static const uid_t kDoomUid = 99094;
+/* UIDs of aeraui/features/browser/jail_main.cpp. */
+enum { kBrowserUid = 99090, kTelegramUid = 99091, kMediaUid = 99092, kDoomUid = 99094 };
+
+enum {
+  kRate = 48000,
+  kChannels = 2,
+  kBits = 16,
+  kFrameBytes = kChannels * kBits / 8,
+  kPeriodFrames = 1024,
+  kPeriods = 4,
+  kPeriodSamples = kPeriodFrames * kChannels,
+  kPeriodBytes = kPeriodFrames * kFrameBytes,
+  kMaxClients = 4,
+  kHandshakeTimeoutMs = 1000,
+  kPartialTimeoutMs = 120, /* pad the last incomplete period of a stream */
+  kIdleTimeoutMs = 1500,   /* then close the PCM, which powers the amp down */
+  kAdspTimeoutMs = 15000,  /* the kernel itself gives the DSP 10 s */
+  kCardTimeoutMs = 30000,
+  kMaxPcmFailures = 8,
+};
 static const uint32_t kMagic = 0x41525041U;
-static const uint32_t kRate = 48000U;
-static const uint32_t kChannels = 2U;
-static const uint32_t kBits = 16U;
 static const char kSocketName[] = "aera-browser-audio-v1";
 static const char kVolumePath[] = "/tmp/aera-audio-volume";
 static const char kLogPath[] = "/tmp/recovery.log";
-/* Written once ADSP proves unusable in recovery: it boots, raises
- * "rcinit:0x138" and is restarted at SYSTEM level forever, so one
- * attempt per session is all we ever make. */
+/* One failed DSP start is enough: a DSP that crashes is restarted by the kernel
+ * over and over. Delete this file to try again without a reboot. */
 static const char kAdspDisabledPath[] = "/tmp/.aera-adsp-unavailable";
+static const char kBootAdspPath[] = "/sys/kernel/boot_adsp/boot";
+static const char kFirmwareMount[] = "/vendor/firmware_mnt";
+static const char kFirmwareImage[] = "/vendor/firmware_mnt/image";
+static const char kFirmwareDir[] = "/vendor/firmware";
+static const char kFirmwarePath[] = "/sys/module/firmware_class/parameters/path";
+/* MultiMedia1. Only this front end is routed to the speaker. */
+static const char kPcmPath[] = "/dev/snd/pcmC0D0p";
 
 static volatile sig_atomic_t g_stop = 0;
-static int g_adsp_fd = -1;
 
 static void HandleStop(int sig) {
   (void)sig;
   g_stop = 1;
 }
+
+static int64_t NowUs(void) {
+  struct timespec ts;
+  clock_gettime(CLOCK_MONOTONIC, &ts);
+  return (int64_t)ts.tv_sec * 1000000 + ts.tv_nsec / 1000;
+}
+
+static int64_t NowMs(void) { return NowUs() / 1000; }
 
 static void LogMsg(const char* level, const char* fmt, ...) {
   char message[512];
@@ -115,68 +154,67 @@ static bool AdspIsOnline(void) {
   return false;
 }
 
-static void EnsureFirmwareAvailable(void) {
-  if (access("/vendor/firmware_mnt/image/adsp.mdt", R_OK) == 0) {
-    WriteText("/sys/module/firmware_class/parameters/path",
-              "/vendor/firmware_mnt/image");
-    return;
+/* Make adsp.mdt and adsp.bNN of the modem partition visible in /vendor/firmware.
+ * The kernel has one global firmware path and the Wi-Fi bring-up switches it
+ * between these two directories, so the DSP image has to exist in both. */
+static bool LinkAdspFirmware(void) {
+  char path[PATH_MAX];
+  snprintf(path, sizeof(path), "%s/adsp.mdt", kFirmwareImage);
+  if (access(path, R_OK) != 0) {
+    mkdir(kFirmwareMount, 0755);
+    /* Same options as aera-wlan.sh: tftp_server has to be able to read it. */
+    if (mount("/dev/block/bootdevice/by-name/modem", kFirmwareMount, "vfat", MS_RDONLY,
+              "shortname=lower,uid=1000,gid=1000,dmask=0022,fmask=0133") != 0 &&
+        errno != EBUSY) {
+      LogMsg("E", "cannot mount the modem partition: %s", strerror(errno));
+      return false;
+    }
+    if (access(path, R_OK) != 0) {
+      LogMsg("E", "adsp.mdt is missing in %s", kFirmwareImage);
+      return false;
+    }
   }
 
-  mkdir("/vendor/firmware_mnt", 0755);
-  if (mount("/dev/block/bootdevice/by-name/modem", "/vendor/firmware_mnt",
-            "vfat", MS_RDONLY,
-            "ro,shortname=lower,uid=1000,gid=1000,dmask=0022,fmask=0133") == 0) {
-    LogMsg("I", "mounted modem firmware for ADSP");
+  DIR* image = opendir(kFirmwareImage);
+  if (!image) return false;
+  mkdir(kFirmwareDir, 0755);
+  int count = 0;
+  for (struct dirent* entry; (entry = readdir(image)) != NULL;) {
+    if (strncmp(entry->d_name, "adsp", 4) != 0) continue;
+    char link[PATH_MAX];
+    snprintf(path, sizeof(path), "%s/%s", kFirmwareImage, entry->d_name);
+    snprintf(link, sizeof(link), "%s/%s", kFirmwareDir, entry->d_name);
+    if (symlink(path, link) == 0 || errno == EEXIST) ++count;
   }
-  if (access("/vendor/firmware_mnt/image/adsp.mdt", R_OK) == 0) {
-    WriteText("/sys/module/firmware_class/parameters/path",
-              "/vendor/firmware_mnt/image");
-  } else {
-    LogMsg("E", "ADSP firmware not found at /vendor/firmware_mnt/image");
+  closedir(image);
+
+  char current[256] = "";
+  if (!ReadText(kFirmwarePath, current, sizeof(current)) || current[0] == '\n') {
+    WriteText(kFirmwarePath, kFirmwareDir);
   }
+  LogMsg("I", "%d ADSP firmware files available", count);
+  return count > 0;
 }
 
-/* Booting ADSP costs power and, on this platform, the firmware can crash
- * (rcinit:0x138) and then be restarted at SYSTEM level every ~25s for the
- * rest of the session. Recovery only needs it while something is actually
- * playing, so bring it up on demand and remember a failure for the session.
- * Returns false when audio should be dropped instead of booting it again. */
-static bool BootAdsp(void);
-
-static bool EnsureAdsp(void) {
-  if (access(kAdspDisabledPath, F_OK) == 0) return false;
-  if (AdspIsOnline()) return true;
-
-  /* The kernel firmware path is global. Wi-Fi needs it on /vendor/firmware,
-   * so only borrow it while ADSP is loading. */
-  static const char kFirmwarePath[] = "/sys/module/firmware_class/parameters/path";
-  char saved[256];
-  if (!ReadText(kFirmwarePath, saved, sizeof(saved))) saved[0] = '\0';
-  saved[strcspn(saved, "\n")] = '\0';
-  EnsureFirmwareAvailable();
-  const bool online = BootAdsp();
-  WriteText(kFirmwarePath, saved[0] != '\0' ? saved : "\n");
-  return online;
-}
-
+/* Write 1 like init does on Android. The kernel then keeps the DSP powered for
+ * the rest of the session; stopping it after each app would remove the sound
+ * card and force a new DSP boot every time. */
 static bool BootAdsp(void) {
-
-  /* Opening the PIL device boots ADSP and keeps it powered while held. */
-  if (g_adsp_fd < 0) g_adsp_fd = open("/dev/subsys_adsp", O_RDONLY | O_CLOEXEC);
-  if (g_adsp_fd < 0) {
-    WriteText("/sys/kernel/boot_adsp/boot", "1");
+  if (AdspIsOnline()) return true;
+  if (!LinkAdspFirmware()) return false;
+  if (!WriteText(kBootAdspPath, "1")) {
+    LogMsg("E", "cannot write %s: %s", kBootAdspPath, strerror(errno));
+    return false;
   }
-
-  for (int i = 0; i < 50; ++i) {
+  const int64_t deadline = NowMs() + kAdspTimeoutMs;
+  while (!g_stop && NowMs() < deadline) {
     if (AdspIsOnline()) {
-      LogMsg("I", "ADSP online (on demand)");
+      LogMsg("I", "ADSP online");
       return true;
     }
-    struct timespec delay = {.tv_sec = 0, .tv_nsec = 100000000L};
-    nanosleep(&delay, NULL);
+    usleep(100000);
   }
-  LogMsg("E", "ADSP did not reach ONLINE; recovery audio disabled");
-  WriteText(kAdspDisabledPath, "1");
+  if (!g_stop) LogMsg("E", "ADSP did not come online");
   return false;
 }
 
@@ -189,6 +227,7 @@ static void MaskSetBit(struct snd_mask* mask, unsigned int bit) {
 static void HwParamInit(struct snd_pcm_hw_params* p) {
   memset(p, 0, sizeof(*p));
   p->rmask = ~0U;
+  p->info = ~0U;
   for (size_t i = 0; i < sizeof(p->masks) / sizeof(p->masks[0]); ++i) {
     memset(p->masks[i].bits, 0xff, sizeof(p->masks[i].bits));
   }
@@ -216,16 +255,6 @@ static void HwParamSetVal(struct snd_pcm_hw_params* p, int param, unsigned int v
   iv->openmax = 0;
   iv->integer = 1;
   iv->empty = 0;
-}
-
-static void HwParamSetMin(struct snd_pcm_hw_params* p, int param, unsigned int min_val) {
-  struct snd_interval* iv = &p->intervals[param - SNDRV_PCM_HW_PARAM_FIRST_INTERVAL];
-  if (iv->min < min_val) iv->min = min_val;
-}
-
-static unsigned int HwParamGetVal(const struct snd_pcm_hw_params* p, int param) {
-  const struct snd_interval* iv = &p->intervals[param - SNDRV_PCM_HW_PARAM_FIRST_INTERVAL];
-  return iv->min;
 }
 
 static int g_ctl = -1;
@@ -280,39 +309,6 @@ static bool LoadMixerIds(void) {
   g_id_count = list.count;
   g_id_used = list.used;
   return true;
-}
-
-/* The ADSP PIL state goes ONLINE before APR/GLINK connects and the ASoC
- * machine driver finishes registering card 0 (WCD937x SWR + TAS2562 I2C).
- * The old code opened controlC0 immediately and always hit ENOENT, so retry
- * for a while after booting ADSP, with a dmesg dump if the card never shows. */
-static bool WaitForMixer(int timeout_ms) {
-  int waited = 0;
-  while (waited < timeout_ms) {
-    if (access("/dev/snd/controlC0", R_OK | W_OK) == 0 &&
-        LoadMixerIds()) {
-      if (waited > 0) LogMsg("I", "sound card ready after %dms", waited);
-      return true;
-    }
-    usleep(200000);
-    waited += 200;
-  }
-  LogMsg("E", "sound card /dev/snd/controlC0 not ready after %dms", timeout_ms);
-  LogMsg("E", "dev/snd: controlC0=%d pcmC0D0p=%d pcmC0D1p=%d",
-         access("/dev/snd/controlC0", F_OK) == 0,
-         access("/dev/snd/pcmC0D0p", F_OK) == 0,
-         access("/dev/snd/pcmC0D1p", F_OK) == 0);
-  char cards[512] = {0};
-  if (ReadText("/proc/asound/cards", cards, sizeof(cards))) {
-    char* newline = strchr(cards, '\n');
-    if (newline) *newline = '\0';
-    LogMsg("E", "asound cards: %s", cards);
-  } else {
-    LogMsg("E", "/proc/asound/cards unavailable");
-  }
-  system("dmesg | grep -iE 'audio|asoc|snd_|q6|apr|bolero|wcd937|tas25|lpass|swr_|adsp' | tail -120 >> /tmp/recovery.log 2>&1");
-  system("logcat -d -t 300 2>/dev/null | grep -iE 'audio|asoc|q6|apr|bolero|wcd937|tas25|adsp|snd' | tail -80 >> /tmp/recovery.log 2>&1");
-  return false;
 }
 
 static const struct snd_ctl_elem_id* FindMixerControl(const char* name) {
@@ -427,99 +423,154 @@ static bool SetControlEnum(const char* name, const char* item_name,
   return true;
 }
 
-static void EnableSpeakerPath(void) {
-  SetControlBool("TERT_MI2S_RX Audio Mixer MultiMedia1", 1, true);
-  /* DAI link enable: Android turns this on for playback and off at idle. */
-  SetControlBool("TERT_MI2S_RX_DL_HL Switch", 1, true);
-  SetControlEnum("TERT_MI2S_RX Format", "S16_LE", true);
-  SetControlEnum("TERT_MI2S_RX Channels", "One", true);
-  SetControlEnum("TERT_MI2S_RX SampleRate", "KHZ_48", true);
-
-  /* Mirror the values read back from this exact card on Android (where the
-   * speaker works): the TAS2562 algorithm is DISABLED with profile NONE -
-   * recovery has no calibration data, and enabling MUSIC/ENABLE made the
-   * mixer write stall. IVSENSE on, left speaker on, then unmute. */
-  SetControlEnum("TAS25XX_ALGO_PROFILE", "NONE", false);
-  SetControlEnum("TAS25XX_SMARTPA_ENABLE", "DISABLE", false);
-  SetControlEnum("TAS2562 IVSENSE ENABLE", "On", true);
-  SetControlEnum("TAS2562 Left Speaker Switch", "On", true);
-  SetControlEnum("TAS2562 Right Speaker Switch", "Off", false);
-  SetControlBool("SmartPA System Mute", 0, true);
-  SetControlBool("SmartPA Mute", 0, true);
-  LogMsg("I", "speaker path configured (TERT_MI2S_RX + TAS2562)");
-}
-
-static void DisableSpeakerPath(void) {
-  SetControlBool("SmartPA Mute", 1, false);
-  SetControlBool("TERT_MI2S_RX_DL_HL Switch", 0, false);
-  SetControlBool("TERT_MI2S_RX Audio Mixer MultiMedia1", 0, false);
-}
-
-static int OpenAlsaPlayback(unsigned int* out_period_frames) {
-  for (int dev = 0; dev < 16; ++dev) {
-    char path[32];
-    snprintf(path, sizeof(path), "/dev/snd/pcmC0D%dp", dev);
-    int fd = open(path, O_RDWR | O_CLOEXEC);
-    if (fd < 0) continue;
-
-    struct snd_pcm_hw_params hw;
-    HwParamInit(&hw);
-    HwParamSetMask(&hw, SNDRV_PCM_HW_PARAM_ACCESS, SNDRV_PCM_ACCESS_RW_INTERLEAVED);
-    HwParamSetMask(&hw, SNDRV_PCM_HW_PARAM_FORMAT, SNDRV_PCM_FORMAT_S16_LE);
-    HwParamSetMask(&hw, SNDRV_PCM_HW_PARAM_SUBFORMAT, 0);
-    HwParamSetVal(&hw, SNDRV_PCM_HW_PARAM_CHANNELS, kChannels);
-    HwParamSetVal(&hw, SNDRV_PCM_HW_PARAM_RATE, kRate);
-    HwParamSetMin(&hw, SNDRV_PCM_HW_PARAM_PERIOD_SIZE, 1024);
-    HwParamSetMin(&hw, SNDRV_PCM_HW_PARAM_PERIODS, 4);
-
-    if (ioctl(fd, SNDRV_PCM_IOCTL_HW_PARAMS, &hw) < 0) {
-      close(fd);
-      continue;
-    }
-
-    unsigned int period_size = HwParamGetVal(&hw, SNDRV_PCM_HW_PARAM_PERIOD_SIZE);
-    unsigned int buffer_size = HwParamGetVal(&hw, SNDRV_PCM_HW_PARAM_BUFFER_SIZE);
-    if (period_size == 0) period_size = 960;
-    if (buffer_size < period_size * 2U) buffer_size = period_size * 2U;
-
-    struct snd_pcm_sw_params sw;
-    memset(&sw, 0, sizeof(sw));
-    sw.tstamp_mode = SNDRV_PCM_TSTAMP_NONE;
-    sw.period_step = 1;
-    sw.avail_min = period_size;
-    sw.xfer_align = 1;
-    sw.start_threshold = period_size;
-    sw.stop_threshold = buffer_size;
-    sw.silence_threshold = 0;
-    sw.silence_size = 0;
-    sw.boundary = buffer_size;
-
-    if (ioctl(fd, SNDRV_PCM_IOCTL_SW_PARAMS, &sw) < 0 ||
-        ioctl(fd, SNDRV_PCM_IOCTL_PREPARE) < 0) {
-      close(fd);
-      continue;
-    }
-
-    LogMsg("I", "using %s (period %u frames)", path, period_size);
-    *out_period_frames = period_size;
-    return fd;
+static void DumpDiagnostics(void) {
+  char cards[256] = "";
+  ReadText("/proc/asound/cards", cards, sizeof(cards));
+  cards[strcspn(cards, "\n")] = '\0';
+  LogMsg("E", "cards='%s' controlC0=%d pcmC0D0p=%d", cards,
+         access("/dev/snd/controlC0", F_OK) == 0, access(kPcmPath, F_OK) == 0);
+  if (system("dmesg | grep -iE 'audio|asoc|snd_|q6|apr|bolero|wcd937|tas25|lpass|swr_|adsp|subsys' "
+             "| tail -120 >> /tmp/recovery.log 2>&1") != 0) {
+    LogMsg("E", "no kernel log available");
   }
-  return -1;
 }
 
-static int ReadAll(int fd, void* output, size_t size) {
-  uint8_t* cursor = (uint8_t*)output;
-  while (size && !g_stop) {
-    const ssize_t count = read(fd, cursor, size);
-    if (count > 0) {
-      cursor += count;
-      size -= (size_t)count;
+/* The DSP is ONLINE well before APR connects and the machine driver registers
+ * the card, so the control node appears seconds later. */
+static bool WaitForCard(void) {
+  const int64_t start = NowMs();
+  while (!g_stop && NowMs() - start < kCardTimeoutMs) {
+    if (access(kPcmPath, F_OK) == 0 && LoadMixerIds()) {
+      LogMsg("I", "sound card ready after %lldms", (long long)(NowMs() - start));
+      return true;
+    }
+    usleep(200000);
+  }
+  return false;
+}
+
+/* The kernel resets none of these when a stream closes, so once is enough.
+ *
+ * The amplifier is deliberately not touched. Its driver powers it up when the
+ * I2S clock is running and shuts it down when the PCM closes. Writing "SmartPA
+ * Mute" by hand powers it up without a clock, in both directions. The TI
+ * smart-amp algorithm stays at its default (off): it needs calibration data
+ * that recovery does not have. */
+static bool RouteSpeaker(void) {
+  const bool format = SetControlEnum("TERT_MI2S_RX Channels", "One", true) &
+                      SetControlEnum("TERT_MI2S_RX Format", "S24_LE", true) &
+                      SetControlEnum("TERT_MI2S_RX SampleRate", "KHZ_48", true);
+  SetControlEnum("TAS2562 Left Speaker Switch", "On", false);
+  return SetControlBool("TERT_MI2S_RX Audio Mixer MultiMedia1", 1, true) && format;
+}
+
+enum BackendState { kIdle, kStarting, kReady, kFailed };
+static _Atomic int g_backend = kIdle;
+
+static void FailBackend(const char* reason) {
+  LogMsg("E", "%s; sound is off until the next reboot", reason);
+  DumpDiagnostics();
+  WriteText(kBootAdspPath, "0"); /* drop our reference: no endless restarts */
+  const int fd = open(kAdspDisabledPath, O_WRONLY | O_CREAT | O_CLOEXEC, 0600);
+  if (fd >= 0) close(fd);
+  atomic_store(&g_backend, kFailed);
+}
+
+static void* StartBackend(void* unused) {
+  (void)unused;
+  if (access(kAdspDisabledPath, F_OK) == 0) {
+    LogMsg("E", "sound is off: the ADSP failed earlier in this session");
+    atomic_store(&g_backend, kFailed);
+    return NULL;
+  }
+  const char* reason = NULL;
+  if (!BootAdsp()) {
+    reason = "the ADSP did not start";
+  } else if (!WaitForCard()) {
+    reason = "the sound card did not register";
+  } else if (!RouteSpeaker()) {
+    reason = "the speaker could not be routed";
+  }
+  CloseMixer();
+  if (g_stop) return NULL; /* the app was closed, which is not a failure */
+  if (reason) {
+    FailBackend(reason);
+  } else {
+    LogMsg("I", "speaker ready");
+    atomic_store(&g_backend, kReady);
+  }
+  return NULL;
+}
+
+static int OpenPcm(void) {
+  const int fd = open(kPcmPath, O_RDWR | O_CLOEXEC);
+  if (fd < 0) {
+    LogMsg("E", "cannot open %s: %s", kPcmPath, strerror(errno));
+    return -1;
+  }
+
+  struct snd_pcm_hw_params hw;
+  HwParamInit(&hw);
+  HwParamSetMask(&hw, SNDRV_PCM_HW_PARAM_ACCESS, SNDRV_PCM_ACCESS_RW_INTERLEAVED);
+  HwParamSetMask(&hw, SNDRV_PCM_HW_PARAM_FORMAT, SNDRV_PCM_FORMAT_S16_LE);
+  HwParamSetMask(&hw, SNDRV_PCM_HW_PARAM_SUBFORMAT, SNDRV_PCM_SUBFORMAT_STD);
+  HwParamSetVal(&hw, SNDRV_PCM_HW_PARAM_CHANNELS, kChannels);
+  HwParamSetVal(&hw, SNDRV_PCM_HW_PARAM_RATE, kRate);
+  HwParamSetVal(&hw, SNDRV_PCM_HW_PARAM_PERIOD_SIZE, kPeriodFrames);
+  HwParamSetVal(&hw, SNDRV_PCM_HW_PARAM_PERIODS, kPeriods);
+
+  struct snd_pcm_sw_params sw;
+  memset(&sw, 0, sizeof(sw));
+  sw.tstamp_mode = SNDRV_PCM_TSTAMP_NONE;
+  sw.period_step = 1;
+  sw.avail_min = kPeriodFrames;
+  sw.xfer_align = 1;
+  sw.start_threshold = kPeriodFrames * 2; /* one period of headroom at start */
+  sw.stop_threshold = kPeriodFrames * kPeriods;
+
+  const char* step = NULL;
+  if (ioctl(fd, SNDRV_PCM_IOCTL_HW_PARAMS, &hw) < 0) {
+    step = "HW_PARAMS";
+  } else if (ioctl(fd, SNDRV_PCM_IOCTL_SW_PARAMS, &sw) < 0) {
+    step = "SW_PARAMS";
+  } else if (ioctl(fd, SNDRV_PCM_IOCTL_PREPARE) < 0) {
+    step = "PREPARE";
+  }
+  if (step) {
+    LogMsg("E", "PCM %s failed: %s", step, strerror(errno));
+    close(fd);
+    return -1;
+  }
+  return fd;
+}
+
+/* Writes one period. After an underrun this DSP stream stays stuck when it is
+ * only prepared again, so it is closed and opened once. */
+static bool WritePeriod(int* pcm, const int16_t* samples) {
+  size_t done = 0;
+  bool reopened = false;
+  while (done < kPeriodFrames && !g_stop) {
+    struct snd_xferi xfer;
+    memset(&xfer, 0, sizeof(xfer));
+    xfer.buf = (void*)(samples + done * kChannels);
+    xfer.frames = kPeriodFrames - done;
+    errno = 0;
+    if (ioctl(*pcm, SNDRV_PCM_IOCTL_WRITEI_FRAMES, &xfer) == 0 && xfer.result > 0) {
+      done += (size_t)xfer.result;
       continue;
     }
-    if (count < 0 && errno == EINTR) continue;
-    return 0;
+    if (errno == EINTR) continue;
+    if (errno == EPIPE && !reopened) {
+      reopened = true;
+      close(*pcm);
+      *pcm = OpenPcm();
+      if (*pcm >= 0) continue;
+      return false;
+    }
+    LogMsg("E", "PCM write failed: %s", strerror(errno));
+    return false;
   }
-  return size == 0;
+  return true;
 }
 
 static int ReadVolumePercent(void) {
@@ -536,191 +587,263 @@ static int ReadVolumePercent(void) {
   return (int)v;
 }
 
-static void ScaleS16Le(int16_t* samples, size_t count, int volume_pct) {
-  if (volume_pct >= 100) return;
-  if (volume_pct <= 0) {
-    memset(samples, 0, count * sizeof(int16_t));
-    return;
+struct Client {
+  int fd;
+  size_t hello_bytes;
+  uint32_t hello[4];
+  size_t filled;
+  int16_t samples[kPeriodSamples];
+  bool ready; /* samples holds a complete period */
+  int64_t since_ms;
+};
+
+static struct Client g_clients[kMaxClients];
+
+static void CloseClient(struct Client* client) {
+  if (client->filled > 0) {
+    /* Play the tail of the stream, padded with silence. */
+    memset((uint8_t*)client->samples + client->filled, 0, kPeriodBytes - client->filled);
+    client->filled = 0;
+    client->ready = true;
   }
-  for (size_t i = 0; i < count; ++i) {
-    int32_t s = (int32_t)samples[i] * volume_pct / 100;
-    samples[i] = (int16_t)s;
-  }
+  if (client->fd >= 0) close(client->fd);
+  client->fd = -1;
 }
 
-/* Qualcomm DSP streams can stay stuck after an underrun when they are only
- * re-prepared, so close and reopen the PCM. Bounded, so a dead stream ends in
- * silence and not in a busy loop. */
-static bool WritePcmFrames(int* pcm, const uint8_t* bytes, size_t frame_count) {
-  int reopened = 0;
-  const size_t frame_bytes = kChannels * (kBits / 8U);
-  size_t remaining = frame_count;
-  const uint8_t* cursor = bytes;
-
-  while (remaining > 0 && !g_stop) {
-    struct snd_xferi xfer;
-    memset(&xfer, 0, sizeof(xfer));
-    xfer.buf = (void*)cursor;
-    xfer.frames = (snd_pcm_uframes_t)remaining;
-    if (ioctl(*pcm, SNDRV_PCM_IOCTL_WRITEI_FRAMES, &xfer) < 0) {
-      if (errno == EINTR) continue;
-      if ((errno == EPIPE || errno == ESTRPIPE) && reopened++ < 3) {
-        unsigned int period = 0;
-        close(*pcm);
-        *pcm = OpenAlsaPlayback(&period);
-        if (*pcm >= 0) continue;
-      }
-      LogMsg("E", "PCM write failed: %s", strerror(errno));
-      return false;
-    }
-    if (xfer.result <= 0) return false;
-    cursor += (size_t)xfer.result * frame_bytes;
-    remaining -= (size_t)xfer.result;
+static void AcceptClient(int server) {
+  const int fd = accept4(server, NULL, NULL, SOCK_CLOEXEC | SOCK_NONBLOCK);
+  if (fd < 0) return;
+  struct ucred peer;
+  socklen_t size = sizeof(peer);
+  if (getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &peer, &size) != 0 || size != sizeof(peer) ||
+      (peer.uid != kBrowserUid && peer.uid != kTelegramUid && peer.uid != kMediaUid &&
+       peer.uid != kDoomUid)) {
+    close(fd);
+    return;
   }
-  return true;
+  for (int i = 0; i < kMaxClients; ++i) {
+    struct Client* client = &g_clients[i];
+    if (client->fd >= 0 || client->ready) continue;
+    client->fd = fd;
+    client->hello_bytes = 0;
+    client->filled = 0;
+    client->since_ms = NowMs();
+    return;
+  }
+  close(fd);
 }
 
-static void HandleClient(int client) {
-  struct ucred credentials;
-  memset(&credentials, 0, sizeof(credentials));
-  socklen_t credentials_size = sizeof(credentials);
-  if (getsockopt(client, SOL_SOCKET, SO_PEERCRED, &credentials,
-                 &credentials_size) != 0 ||
-      credentials_size != sizeof(credentials) ||
-      (credentials.uid != kBrowserUid && credentials.uid != kMediaUid &&
-       credentials.uid != kDoomUid && credentials.uid != kTelegramUid &&
-       credentials.uid != 0)) {
-    return;
-  }
-
-  uint32_t hello[4] = {0};
-  if (!ReadAll(client, hello, sizeof(hello)) || hello[0] != kMagic ||
-      hello[1] != kRate || hello[2] != kChannels || hello[3] != kBits) {
-    return;
-  }
-
-  if (!EnsureAdsp()) {
-    LogMsg("E", "dropping audio: ADSP unavailable in recovery");
-    uint8_t sink[4096];
-    while (!g_stop) {
-      const ssize_t drained = read(client, sink, sizeof(sink));
-      if (drained <= 0) break;
-    }
-    return;
-  }
-
-  if (!WaitForMixer(30000)) {
-    LogMsg("E", "dropping audio: sound card never registered");
-    uint8_t sink[4096];
-    while (!g_stop) {
-      const ssize_t drained = read(client, sink, sizeof(sink));
-      if (drained <= 0) break;
-    }
-    return;
-  }
-  EnableSpeakerPath();
-  unsigned int period_frames = 960;
-  int pcm_fd = OpenAlsaPlayback(&period_frames);
-  if (pcm_fd < 0) {
-    LogMsg("E", "cannot open any ALSA playback PCM");
-  } else {
-    LogMsg("I", "playback started (period %u frames)", period_frames);
-  }
-
-  uint8_t buffer[8192];
-  const size_t frame_bytes = kChannels * (kBits / 8U);
-  size_t carry = 0;
-  unsigned int tick = 0;
-  int volume = ReadVolumePercent();
-
-  while (!g_stop) {
-    const ssize_t count = read(client, buffer + carry, sizeof(buffer) - carry);
-    if (count < 0) {
-      if (errno == EINTR) continue;
+/* Reads what is available. Returns true once when the handshake completes. */
+static bool ReadClient(struct Client* client) {
+  bool started = false;
+  while (client->fd >= 0 && !client->ready) {
+    const bool greeting = client->hello_bytes < sizeof(client->hello);
+    uint8_t* target = greeting ? (uint8_t*)client->hello + client->hello_bytes
+                               : (uint8_t*)client->samples + client->filled;
+    const size_t want = greeting ? sizeof(client->hello) - client->hello_bytes
+                                 : kPeriodBytes - client->filled;
+    const ssize_t count = read(client->fd, target, want);
+    if (count < 0 && errno == EINTR) continue;
+    if (count < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) break;
+    if (count <= 0) {
+      CloseClient(client);
       break;
     }
-    if (count == 0) break;
-
-    size_t total = carry + (size_t)count;
-    size_t frames = total / frame_bytes;
-    size_t consumed = frames * frame_bytes;
-    carry = total - consumed;
-
-    if (pcm_fd >= 0 && frames > 0) {
-      if ((tick++ & 7U) == 0) {
-        volume = ReadVolumePercent();
+    client->since_ms = NowMs();
+    if (greeting) {
+      client->hello_bytes += (size_t)count;
+      if (client->hello_bytes < sizeof(client->hello)) continue;
+      if (client->hello[0] != kMagic || client->hello[1] != kRate ||
+          client->hello[2] != kChannels || client->hello[3] != kBits) {
+        LogMsg("E", "rejected an unknown audio format");
+        CloseClient(client);
+        break;
       }
-      ScaleS16Le((int16_t*)buffer, frames * kChannels, volume);
-      if (!WritePcmFrames(&pcm_fd, buffer, frames)) {
-        if (pcm_fd >= 0) close(pcm_fd);
-        pcm_fd = -1;
+      started = true;
+    } else {
+      client->filled += (size_t)count;
+      if (client->filled == kPeriodBytes) {
+        client->filled = 0;
+        client->ready = true;
+      }
+    }
+  }
+  return started;
+}
+
+/* Mixes all complete periods and folds them to mono: miatoll has one speaker,
+ * so the same signal goes to both channels whichever one the DSP picks. */
+static void MixReadyPeriods(int16_t* output, int volume) {
+  for (int frame = 0; frame < kPeriodFrames; ++frame) {
+    int32_t sum = 0;
+    for (int i = 0; i < kMaxClients; ++i) {
+      if (!g_clients[i].ready) continue;
+      sum += (g_clients[i].samples[frame * 2] + g_clients[i].samples[frame * 2 + 1]) / 2;
+    }
+    if (sum > INT16_MAX) sum = INT16_MAX;
+    if (sum < INT16_MIN) sum = INT16_MIN;
+    output[frame * 2] = output[frame * 2 + 1] = (int16_t)(sum * volume / 100);
+  }
+  for (int i = 0; i < kMaxClients; ++i) g_clients[i].ready = false;
+}
+
+static void Serve(int server) {
+  static int16_t mixed[kPeriodSamples];
+  int pcm = -1;
+  int failures = 0;
+  int volume = ReadVolumePercent();
+  unsigned int periods = 0;
+  int64_t last_audio_ms = 0;
+  int64_t clock_us = 0; /* end of the last period that was dropped */
+  int64_t retry_ms = 0;
+
+  for (int i = 0; i < kMaxClients; ++i) g_clients[i].fd = -1;
+
+  while (!g_stop) {
+    struct pollfd fds[1 + kMaxClients];
+    fds[0] = (struct pollfd){.fd = -1, .events = POLLIN};
+    bool any_ready = false, any_waiting = false;
+    for (int i = 0; i < kMaxClients; ++i) {
+      const struct Client* client = &g_clients[i];
+      /* poll() ignores negative descriptors. */
+      fds[1 + i] = (struct pollfd){.fd = client->ready ? -1 : client->fd, .events = POLLIN};
+      if (client->ready) any_ready = true;
+      else if (client->fd < 0) fds[0].fd = server;
+      else if (client->filled > 0 || client->hello_bytes < sizeof(client->hello))
+        any_waiting = true;
+    }
+    int timeout = -1;
+    if (any_ready) timeout = 0;
+    else if (any_waiting) timeout = 50;
+    else if (pcm >= 0) timeout = 100;
+    if (poll(fds, 1 + kMaxClients, timeout) < 0 && errno != EINTR) break;
+    if (g_stop) break;
+
+    if (fds[0].revents & POLLIN) AcceptClient(server);
+    const int64_t now_ms = NowMs();
+    for (int i = 0; i < kMaxClients; ++i) {
+      struct Client* client = &g_clients[i];
+      if (fds[1 + i].fd >= 0 && fds[1 + i].revents && ReadClient(client) &&
+          atomic_load(&g_backend) == kIdle) {
+        pthread_t thread;
+        atomic_store(&g_backend, kStarting);
+        if (pthread_create(&thread, NULL, StartBackend, NULL) == 0) pthread_detach(thread);
+        else atomic_store(&g_backend, kFailed);
+      }
+      if (client->fd < 0 || client->ready) continue;
+      if (client->hello_bytes < sizeof(client->hello)) {
+        if (now_ms - client->since_ms > kHandshakeTimeoutMs) CloseClient(client);
+      } else if (client->filled > 0 && now_ms - client->since_ms > kPartialTimeoutMs) {
+        memset((uint8_t*)client->samples + client->filled, 0, kPeriodBytes - client->filled);
+        client->filled = 0;
+        client->ready = true;
       }
     }
 
-    if (carry > 0 && consumed > 0) {
-      memmove(buffer, buffer + consumed, carry);
+    any_ready = false;
+    for (int i = 0; i < kMaxClients; ++i) any_ready |= g_clients[i].ready;
+    if (!any_ready) {
+      if (pcm >= 0 && now_ms - last_audio_ms > kIdleTimeoutMs) {
+        close(pcm);
+        pcm = -1;
+      }
+      continue;
     }
+
+    if (periods++ % 12 == 0) volume = ReadVolumePercent();
+    MixReadyPeriods(mixed, volume);
+    if (atomic_load(&g_backend) == kReady && now_ms >= retry_ms) {
+      if (pcm < 0 && (pcm = OpenPcm()) >= 0) LogMsg("I", "playback started");
+      if (pcm >= 0 && WritePeriod(&pcm, mixed)) {
+        failures = 0;
+        last_audio_ms = NowMs();
+        continue;
+      }
+      if (g_stop) break;
+      if (pcm >= 0) close(pcm);
+      pcm = -1;
+      retry_ms = now_ms + 1000;
+      if (++failures >= kMaxPcmFailures) FailBackend("playback keeps failing");
+    }
+
+    /* No speaker (yet): let the stream advance at its normal speed. */
+    const int64_t now_us = NowUs();
+    if (clock_us < now_us - 100000) clock_us = now_us;
+    clock_us += (int64_t)kPeriodFrames * 1000000 / kRate;
+    if (clock_us > now_us) usleep((useconds_t)(clock_us - now_us));
   }
 
-  if (pcm_fd >= 0) {
-    ioctl(pcm_fd, SNDRV_PCM_IOCTL_DRAIN);
-    close(pcm_fd);
+  for (int i = 0; i < kMaxClients; ++i) {
+    if (g_clients[i].fd >= 0) close(g_clients[i].fd);
   }
-  DisableSpeakerPath();
-  LogMsg("I", "playback stopped");
+  if (pcm >= 0) close(pcm);
+}
+
+/* "aera-audio-bridge --test" from the AERA terminal: a two-second tone that
+ * needs no plugin. Everything is explained in recovery.log. */
+static int TestTone(void) {
+  StartBackend(NULL);
+  if (atomic_load(&g_backend) != kReady) {
+    fprintf(stderr, "No sound: see the aera-audio lines in %s\n", kLogPath);
+    return 1;
+  }
+  int pcm = OpenPcm();
+  static int16_t samples[kPeriodSamples];
+  int phase = 0;
+  bool ok = pcm >= 0;
+  for (int period = 0; ok && !g_stop && period < 2 * kRate / kPeriodFrames; ++period) {
+    for (int frame = 0; frame < kPeriodFrames; ++frame) {
+      /* 440 Hz triangle at a quarter of full scale. */
+      phase = (phase + 440) % kRate;
+      const int ramp = phase < kRate / 2 ? phase : kRate - phase;
+      samples[frame * 2] = samples[frame * 2 + 1] =
+          (int16_t)((ramp - kRate / 4) * 8000 / (kRate / 4));
+    }
+    ok = WritePeriod(&pcm, samples);
+  }
+  if (pcm >= 0) {
+    ioctl(pcm, SNDRV_PCM_IOCTL_DRAIN);
+    close(pcm);
+  }
+  puts(ok ? "The tone was played" : "Playback failed: see recovery.log");
+  return ok ? 0 : 1;
 }
 
 int main(int argc, char** argv) {
-  if (argc == 2 && strcmp(argv[1], "--bootstrap") == 0) {
-    if (!EnsureAdsp()) return 0;
-    EnableSpeakerPath();
-    DisableSpeakerPath();
-    CloseMixer();
-    if (g_adsp_fd >= 0) close(g_adsp_fd);
-    return 0;
-  }
-
-  if (argc != 2 || strcmp(argv[1], "--browser-audio") != 0 || getuid() != 0) {
-    fprintf(stderr,
-            "Usage (root recovery only): aera-audio-bridge --browser-audio|--bootstrap\n");
+  const bool test = argc == 2 && strcmp(argv[1], "--test") == 0;
+  if (argc != 2 || (!test && strcmp(argv[1], "--browser-audio") != 0) || getuid() != 0) {
+    fprintf(stderr, "Usage (root recovery only): aera-audio-bridge --browser-audio|--test\n");
     return 64;
   }
 
   signal(SIGPIPE, SIG_IGN);
   signal(SIGTERM, HandleStop);
   signal(SIGINT, HandleStop);
+  if (test) return TestTone();
   prctl(PR_SET_PDEATHSIG, SIGTERM, 0, 0, 0);
 
   const int server = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
   if (server < 0) return 70;
-
   struct sockaddr_un address;
   memset(&address, 0, sizeof(address));
   address.sun_family = AF_UNIX;
   memcpy(address.sun_path + 1, kSocketName, sizeof(kSocketName) - 1);
-  const socklen_t address_size = (socklen_t)(
-      offsetof(struct sockaddr_un, sun_path) + 1 + sizeof(kSocketName) - 1);
+  const socklen_t address_size =
+      (socklen_t)(offsetof(struct sockaddr_un, sun_path) + 1 + sizeof(kSocketName) - 1);
 
-  if (bind(server, (const struct sockaddr*)&address, address_size) != 0 ||
-      listen(server, 4) != 0) {
-    LogMsg("E", "cannot bind audio socket: %s", strerror(errno));
+  /* The bridge of the app that was just closed may still own the name. */
+  int bound = -1;
+  for (int i = 0; i < 40 && !g_stop; ++i) {
+    bound = bind(server, (const struct sockaddr*)&address, address_size);
+    if (bound == 0 || errno != EADDRINUSE) break;
+    usleep(50000);
+  }
+  if (bound != 0 || listen(server, kMaxClients) != 0) {
+    LogMsg("E", "cannot bind the audio socket: %s", strerror(errno));
     close(server);
     return 70;
   }
-
-  LogMsg("I", "speaker bridge ready");
-  while (!g_stop) {
-    const int client = accept4(server, NULL, NULL, SOCK_CLOEXEC);
-    if (client < 0) {
-      if (errno == EINTR) continue;
-      break;
-    }
-    HandleClient(client);
-    close(client);
-  }
-
+  Serve(server);
   close(server);
-  CloseMixer();
-  if (g_adsp_fd >= 0) close(g_adsp_fd);
   return 0;
 }

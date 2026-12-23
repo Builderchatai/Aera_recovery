@@ -156,8 +156,8 @@ AERA_NO_SCREEN_BLANK := true
 AERA_SCREEN_BLANK_ON_BOOT := true
 AERA_THEME := portrait_hdpi
 
-# The Adreno renderer is gated at runtime by system/bin/aera-gpu.sh; the UI uses
-# the software renderer whenever its probe does not pass.
+# The UI uses the software renderer unless "aera-gpu.sh enable" was run on the
+# device; see system/bin/aera-gpu.sh.
 
 # building
 LC_ALL := C

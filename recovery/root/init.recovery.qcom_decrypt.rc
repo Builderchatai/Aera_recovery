@@ -29,7 +29,8 @@ on property:sys.listeners.registered=true && property:keymaster_ver=4.1
     start keymaster-4-1-qti
 
 on property:sys.listeners.registered=true && property:keymaster_ver=4.x
-    start keymaster-4-0-qti
+    # miatoll ROM ships only keymaster 4.1; running the 4.0 copy as well makes
+    # both register the same interface and breaks keystore2 keyblob handling.
     start keymaster-4-1-qti
 
 on property:vendor.sys.listeners.registered=true && property:keymaster_ver=3.0
@@ -41,7 +42,6 @@ on property:vendor.sys.listeners.registered=true && property:keymaster_ver=4.1
     start keymaster-4-1-qti
 
 on property:vendor.sys.listeners.registered=true && property:keymaster_ver=4.x
-    start keymaster-4-0-qti
     start keymaster-4-1-qti
 
 on property:ro.crypto.type=block && property:ro.crypto.fs_crypto_blkdev=*

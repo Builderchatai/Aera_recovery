@@ -2,14 +2,20 @@
 # Copyright (C) 2026 AERA Recovery Project contributors
 # SPDX-License-Identifier: Apache-2.0
 #
-# Adreno 618 bring-up for miatoll. Started by the UI engine (ctl.start
-# aera-gpu), which waits for aera.gpu.state to become "ready" or "off" and uses
-# the software renderer for anything other than "ready".
+# Adreno 618 bring-up for miatoll. A normal boot does not touch the GPU: the UI
+# uses the software renderer until "enable" was run once.
 #
-#   start    boot the zap shader, bring up kgsl, start the gralloc allocator and
-#            test the whole EGL + gralloc path in a separate process
+#   kgsl     start the kernel GPU driver only. The browser plugin asks for this
+#            when it opens (it brings its own Mesa/Turnip driver); the result is
+#            in aera.gpu.kgsl
+#   test     kgsl plus a check of the vendor EGL + gralloc stack in a separate
+#            process. The running UI is not changed
+#   enable   run the test and, if it passes, let the UI use the GPU from the next
+#            boot on
+#   disable  go back to the software renderer from the next boot on
+#   start    used by the UI engine, which waits for aera.gpu.state to become
+#            "ready" or "off"; does nothing unless enabled
 #   confirm  the UI presented a GPU frame: forget earlier failed attempts
-#   reset    forget failed attempts so that the next boot tries the GPU again
 #
 # Why the allocator matters: the vendor VINTF manifest declares
 # android.hardware.graphics.allocator, and HIDL getService() waits forever for a
@@ -24,13 +30,17 @@ FW=/vendor/firmware
 FW_PATH=/sys/module/firmware_class/parameters/path
 GUARD_MNT=/tmp/.aera-gpu-guard
 GUARD=$GUARD_MNT/.aera-gpu-attempt
+ENABLED=$GUARD_MNT/.aera-gpu-ui-enabled
 PROBE_LD=$STACK/lib64:$STACK/lib64/egl:$STACK/lib64/hw:/system/lib64:/vendor/lib64
 # Written by the build. ro.build.date.utc is not usable: AERA resets it.
 BUILD_ID="$(cat /system/etc/aera-miatoll-build 2>/dev/null || echo local)"
 MAX_TRIES=2
 
+VERBOSE=0
+
 log() {
     echo "I:aera-gpu: [$(cut -d' ' -f1 /proc/uptime)] $*" >> $LOG
+    [ $VERBOSE = 0 ] || echo "$*"
 }
 
 # The guard has to survive a hard hang plus reboot, so it lives on a real
@@ -83,9 +93,17 @@ zap_state() {
     return 1
 }
 
-# kgsl also serves the browser plugin's own Mesa/Turnip driver, so this part is
-# useful even when the UI ends up on the software renderer.
 start_kgsl() {
+    [ "$(getprop aera.gpu.kgsl)" = ready ] && return 0
+    if bring_up_kgsl; then
+        setprop aera.gpu.kgsl ready
+        return 0
+    fi
+    setprop aera.gpu.kgsl failed
+    return 1
+}
+
+bring_up_kgsl() {
     if [ ! -f $FW/a615_zap.mdt ] || [ ! -e /dev/subsys_a615_zap ]; then
         log "zap shader firmware or /dev/subsys_a615_zap missing"
         return 1
@@ -127,7 +145,8 @@ start_kgsl() {
     else
         log "/dev/kgsl-3d0 did not appear"
     fi
-    printf '%s' "$saved" > $FW_PATH 2>/dev/null
+    # Leave it alone when Wi-Fi changed it in the meantime.
+    [ "$(cat $FW_PATH 2>/dev/null)" = "$FW" ] && printf '%s' "$saved" > $FW_PATH 2>/dev/null
     [ $ok = 0 ] || dmesg 2>/dev/null | grep -iE 'kgsl|gmu|zap|a6xx' | tail -40 >> $LOG
     return $ok
 }
@@ -139,35 +158,8 @@ link_dir() {
     done
 }
 
-start_gpu() {
-    [ -n "$(getprop aera.gpu.state)" ] && exit 0
-    if [ ! -d $STACK/lib64 ]; then
-        off "no graphics stack in this image"
-        return
-    fi
-    if ! guard_open; then
-        off "no writable cache/metadata partition for the hang guard"
-        return
-    fi
-    local id stage tries
-    read id stage tries < $GUARD 2>/dev/null
-    guard_close
-    [ "$id" = "$BUILD_ID" ] || { stage=none; tries=0; }
-    if [ "${tries:-0}" -ge $MAX_TRIES ]; then
-        off "$tries GPU starts of this build failed at '$stage' ('aera-gpu.sh reset' to retry)"
-        # Plugins can still use kgsl when only the UI stack was at fault.
-        [ "$stage" = ui ] && start_kgsl
-        return
-    fi
-    TRY=$((${tries:-0} + 1))
-
-    guard_stage kgsl
-    if ! start_kgsl; then
-        off "kgsl is unavailable"
-        return
-    fi
-    guard_stage ui
-
+# Start the allocator and run the whole EGL + gralloc path in a separate process.
+probe_stack() {
     [ -n "$(getprop ro.hardware.egl)" ] || setprop ro.hardware.egl adreno
     [ -n "$(getprop ro.hardware.gralloc)" ] || setprop ro.hardware.gralloc msmnile
     mkdir -p /data/vendor/gpu /data/misc/gpu 2>/dev/null
@@ -195,11 +187,68 @@ start_gpu() {
         /system/bin/aera-gpu-probe >> $LOG 2>&1
     local rc=$?
     log "probe exit=$rc allocator=$(getprop init.svc.aera-gralloc)"
-    if [ $rc != 0 ]; then
-        setprop ctl.stop aera-gralloc
-        logcat -d -t 400 2>/dev/null | \
-            grep -iE 'adreno|gralloc|egl|kgsl|allocator|mapper|linker' | tail -60 >> $LOG
-        dmesg 2>/dev/null | grep -iE 'kgsl|gmu|smmu|iommu' | tail -30 >> $LOG
+    [ $rc = 0 ] && return 0
+    setprop ctl.stop aera-gralloc
+    logcat -d -t 400 2>/dev/null | \
+        grep -iE 'adreno|gralloc|egl|kgsl|allocator|mapper|linker' | tail -60 >> $LOG
+    dmesg 2>/dev/null | grep -iE 'kgsl|gmu|smmu|iommu' | tail -30 >> $LOG
+    return 1
+}
+
+test_gpu() {
+    VERBOSE=1
+    if [ ! -d $STACK/lib64 ]; then
+        log "no graphics stack in this image"
+        return 1
+    fi
+    sync
+    start_kgsl || { log "kgsl did not start, see $LOG"; return 1; }
+    probe_stack || { log "the GPU test failed, see $LOG"; return 1; }
+    [ "$(getprop aera.gpu.state)" = ready ] || setprop ctl.stop aera-gralloc
+    log "the GPU test passed"
+}
+
+enable_gpu() {
+    test_gpu || return 1
+    guard_open || { log "no writable cache/metadata partition"; return 1; }
+    rm -f $GUARD
+    touch $ENABLED
+    guard_close
+    log "the UI will use the GPU from the next boot on ('aera-gpu.sh disable' to undo)"
+}
+
+start_gpu() {
+    [ -n "$(getprop aera.gpu.state)" ] && exit 0
+    if [ ! -d $STACK/lib64 ]; then
+        off "no graphics stack in this image"
+        return
+    fi
+    if ! guard_open; then
+        off "no writable cache/metadata partition for the hang guard"
+        return
+    fi
+    local id stage tries enabled=0
+    [ -f $ENABLED ] && enabled=1
+    [ -f $GUARD ] && read id stage tries < $GUARD
+    guard_close
+    if [ $enabled = 0 ]; then
+        off "GPU rendering is not enabled ('aera-gpu.sh enable' tests and enables it)"
+        return
+    fi
+    [ "$id" = "$BUILD_ID" ] || { stage=none; tries=0; }
+    if [ "${tries:-0}" -ge $MAX_TRIES ]; then
+        off "$tries GPU starts of this build failed at '$stage' ('aera-gpu.sh enable' to retry)"
+        return
+    fi
+    TRY=$((${tries:-0} + 1))
+
+    guard_stage kgsl
+    if ! start_kgsl; then
+        off "kgsl is unavailable"
+        return
+    fi
+    guard_stage ui
+    if ! probe_stack; then
         off "the GPU probe failed"
         return
     fi
@@ -211,9 +260,19 @@ start_gpu() {
     setprop aera.gpu.state ready
 }
 
+disable_gpu() {
+    guard_open || { echo "no writable cache/metadata partition"; return 1; }
+    rm -f $GUARD $ENABLED
+    guard_close
+    echo "The UI will use the software renderer from the next boot on"
+}
+
 case "$1" in
     start) start_gpu ;;
+    kgsl) start_kgsl ;;
+    test) test_gpu ;;
+    enable) enable_gpu ;;
+    disable) disable_gpu ;;
     confirm) guard_clear && log "first GPU frame is on screen" ;;
-    reset) guard_clear && echo "GPU will be tried again on the next boot" ;;
-    *) echo "usage: $0 start|confirm|reset" >&2; exit 2 ;;
+    *) echo "usage: $0 test|enable|disable|kgsl|start|confirm" >&2; exit 2 ;;
 esac

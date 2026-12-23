@@ -50,7 +50,7 @@ jobs:
           import re, zlib
           data = open("kernel-out/Image.gz-dtb", "rb").read()
           image = zlib.decompressobj(31).decompress(data[data.find(b"\x1f\x8b\x08"):])
-          version = re.search(rb"Linux version [^\x00\n]{0,160}", image).group(0).decode()
+          version = re.search(rb"Linux version \d[^\x00\n]{0,160}", image).group(0).decode()
           print(f"::notice title=Kernel::{version}")
           PY
       - uses: actions/upload-artifact@v4

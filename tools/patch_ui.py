@@ -203,6 +203,36 @@ def patch_jail_proc_mount():
     print("patched", path)
 
 
+def patch_browser_gpu():
+    """Start kgsl when the browser opens instead of at every boot."""
+    path = "AERA_16.0/bootable/recovery/aeraui/features/browser/jail_main.cpp"
+    s = open(path).read()
+    old = "int main(int argc, char **argv) {\n"
+    new = '''// kgsl on miatoll needs its zap shader started first; see aera-gpu.sh. The
+// browser is the only plugin that uses the GPU, so nothing starts it earlier.
+static void StartBrowserGpu() {
+  char state[PROP_VALUE_MAX] = {};
+  if (__system_property_get("aera.gpu.kgsl", state) > 0 && !strcmp(state, "ready")) return;
+  __system_property_set("aera.gpu.kgsl", "starting");
+  __system_property_set("ctl.start", "aera-gpu-kgsl");
+  for (int attempt = 0; attempt < 300; ++attempt) {
+    __system_property_get("aera.gpu.kgsl", state);
+    if (strcmp(state, "starting")) break;
+    usleep(100000);
+  }
+  if (strcmp(state, "ready"))
+    fprintf(stderr, "Browser: the GPU driver did not start (%s); see /tmp/recovery.log\\n", state);
+}
+''' + old
+    assert s.count(old) == 1, "jail main not found"
+    s = s.replace(old, new, 1)
+    old = "  if (browser) PrepareBrowserStorage();\n"
+    assert s.count(old) == 1, "browser storage preparation not found"
+    s = s.replace(old, old + "  if (browser) StartBrowserGpu();\n", 1)
+    open(path, "w").write(s)
+    print("patched browser GPU start", path)
+
+
 def patch_renderer():
     """Gate the Adreno renderer on aera-gpu.sh and make the fallback cheap."""
     path = "AERA_16.0/bootable/recovery/aeraui/core/engine.cpp"
@@ -414,6 +444,7 @@ if __name__ == "__main__":
     patch_tools_log()
     patch_operation_log()
     patch_jail_proc_mount()
+    patch_browser_gpu()
     patch_renderer()
     patch_manual_wifi_button()
     patch_terminal()
